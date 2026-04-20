@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template, request
+from pymongo import MongoClient
+from pymongo.errors import PyMongoError
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
@@ -37,6 +39,34 @@ def _check_neon_connection(engine: Engine | None) -> tuple[bool, str]:
         return False, f"connection_failed: {exc.__class__.__name__}"
 
 
+def _resolve_mongo_uri() -> str | None:
+    return os.getenv("MONGO_URI") or os.getenv("MONGODB_URI")
+
+
+def _resolve_mongo_db_name() -> str:
+    return os.getenv("MONGO_DB", "hospital_support")
+
+
+def _create_mongo_client() -> MongoClient | None:
+    mongo_uri = _resolve_mongo_uri()
+    if not mongo_uri:
+        return None
+
+    timeout_ms = int(os.getenv("MONGO_TIMEOUT_MS", "5000"))
+    return MongoClient(mongo_uri, serverSelectionTimeoutMS=timeout_ms)
+
+
+def _check_mongo_connection(mongo_client: MongoClient | None) -> tuple[bool, str]:
+    if mongo_client is None:
+        return False, "Mongo URI not configured"
+
+    try:
+        mongo_client.admin.command("ping")
+        return True, "connected"
+    except PyMongoError as exc:
+        return False, f"connection_failed: {exc.__class__.__name__}"
+
+
 def create_app() -> Flask:
     app = Flask(
         __name__,
@@ -44,7 +74,11 @@ def create_app() -> Flask:
         static_folder="src/web/static",
     )
     db_engine = _create_neon_engine()
+    mongo_client = _create_mongo_client()
+    mongo_db = mongo_client[_resolve_mongo_db_name()] if mongo_client is not None else None
     app.extensions["neon_engine"] = db_engine
+    app.extensions["mongo_client"] = mongo_client
+    app.extensions["mongo_db"] = mongo_db
 
     @app.get("/")
     def home():
@@ -57,6 +91,7 @@ def create_app() -> Flask:
                 "<ul>"
                 "<li>GET /api/health</li>"
                 "<li>GET /api/health/db</li>"
+                "<li>GET /api/health/mongo</li>"
                 "<li>GET /api/v1/info</li>"
                 "<li>POST /api/v1/predict/radiography</li>"
                 "</ul>"
@@ -69,15 +104,22 @@ def create_app() -> Flask:
     @app.get("/api/health")
     def api_health():
         db_connected, db_detail = _check_neon_connection(db_engine)
+        mongo_connected, mongo_detail = _check_mongo_connection(mongo_client)
         return jsonify(
             {
                 "status": "ok",
                 "service": "hospital-support",
                 "timestamp": datetime.now(timezone.utc).isoformat(),
                 "database": {
-                    "provider": "neondb",
-                    "connected": db_connected,
-                    "detail": db_detail,
+                    "neondb": {
+                        "connected": db_connected,
+                        "detail": db_detail,
+                    },
+                    "mongodb": {
+                        "connected": mongo_connected,
+                        "detail": mongo_detail,
+                        "database": _resolve_mongo_db_name(),
+                    },
                 },
             }
         )
@@ -97,6 +139,22 @@ def create_app() -> Flask:
             200 if db_connected else 503,
         )
 
+    @app.get("/api/health/mongo")
+    def api_mongo_health():
+        mongo_connected, mongo_detail = _check_mongo_connection(mongo_client)
+        return (
+            jsonify(
+                {
+                    "provider": "mongodb",
+                    "connected": mongo_connected,
+                    "detail": mongo_detail,
+                    "database": _resolve_mongo_db_name(),
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                }
+            ),
+            200 if mongo_connected else 503,
+        )
+
     @app.get("/api/v1/info")
     def api_info():
         return jsonify(
@@ -107,6 +165,7 @@ def create_app() -> Flask:
                     "home": "/",
                     "api_health": "/api/health",
                     "api_db_health": "/api/health/db",
+                    "api_mongo_health": "/api/health/mongo",
                     "api_info": "/api/v1/info",
                     "radiography_inference": "/api/v1/predict/radiography",
                 },
@@ -149,5 +208,11 @@ if __name__ == "__main__":
         print("[startup] NeonDB connection: OK")
     else:
         print(f"[startup] NeonDB connection: ERROR ({db_detail})")
+
+    mongo_connected, mongo_detail = _check_mongo_connection(app.extensions.get("mongo_client"))
+    if mongo_connected:
+        print(f"[startup] MongoDB connection: OK (db={_resolve_mongo_db_name()})")
+    else:
+        print(f"[startup] MongoDB connection: ERROR ({mongo_detail})")
 
     app.run(host=host, port=port, debug=debug)

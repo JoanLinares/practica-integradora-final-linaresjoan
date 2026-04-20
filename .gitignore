@@ -1,0 +1,124 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Compiled extensions
+*.so
+
+# Distribution / packaging
+.Python
+build/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Tests / coverage
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache/
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+
+# Type checkers / linters
+.mypy_cache/
+.pyre/
+.pytype/
+.ruff_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+env.bak/
+venv.bak/
+
+# uv local cache
+uv-cache/
+
+# Flask
+instance/
+.webassets-cache/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# IDE / editor
+.vscode/
+!.vscode/extensions.json
+.idea/
+*.iml
+
+# OS files
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Logs / runtime
+*.log
+logs/
+*.pid
+*.pid.lock
+*.seed
+*.out
+*.err
+
+# Docker local override
+docker-compose.override.yml
+
+# Data and artifacts: keep folder placeholders only
+ml/data/**
+!ml/data/.gitkeep
+ml/model_artifacts/**
+!ml/model_artifacts/.gitkeep
+
+# Model artifacts
+*.h5
+*.keras
+*.pt
+*.pth
+*.onnx
+*.joblib
+*.pkl
+*.ckpt
+*.tflite
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.swp
+*.swo
+
+# UV lock file
+uv.lock

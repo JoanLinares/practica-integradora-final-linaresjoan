@@ -99,6 +99,7 @@ docker-compose.override.yml
 # Data and artifacts: keep folder placeholders only
 ml/data/**
 !ml/data/.gitkeep
+ml/data/Datasets/
 ml/model_artifacts/**
 !ml/model_artifacts/.gitkeep
 

@@ -1,0 +1,26 @@
+dataset:
+  root: ml/data/Dataset
+  expected_splits:
+    - train
+    - test
+  expected_classes:
+    - NORMAL
+    - PNEUMONIA
+    - COVID19
+
+processing:
+  output_dir: ml/data/processed
+  target_width: 224
+  target_height: 224
+  color_mode: grayscale
+  pixel_scaling: 0_1
+
+storage:
+  structured_database: NeonDB PostgreSQL
+  document_database: MongoDB
+  mongo_logs_collection: logs
+  mongo_outputs_collection: outputs
+
+spark:
+  mode: local[*]
+  purpose: scalable dataset aggregation and quality reporting

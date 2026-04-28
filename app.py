@@ -11,6 +11,12 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
+from ml.models.radiography_classifier import (
+    DEFAULT_MODEL_PATH,
+    resolve_project_path,
+)
+from src.services.radiography_inference_service import predict_radiography_from_file
+
 
 load_dotenv()
 
@@ -176,21 +182,39 @@ def create_app() -> Flask:
     def predict_radiography():
         payload = request.get_json(silent=True) or {}
         image_ref = payload.get("image_ref")
-        model_name = payload.get("model", "baseline")
+        model_path = payload.get("model_path", str(DEFAULT_MODEL_PATH))
 
-        return (
-            jsonify(
-                {
-                    "status": "queued",
-                    "message": "Inference endpoint scaffolded. Connect your trained model here.",
-                    "input_received": {
-                        "image_ref": image_ref,
-                        "model": model_name,
-                    },
-                }
-            ),
-            202,
-        )
+        if not image_ref:
+            return jsonify({"status": "error", "message": "image_ref is required"}), 400
+
+        image_path = resolve_project_path(image_ref)
+        if not image_path.exists():
+            return (
+                jsonify(
+                    {
+                        "status": "error",
+                        "message": "Image file not found",
+                        "image_ref": str(image_path),
+                    }
+                ),
+                400,
+            )
+
+        try:
+            prediction = predict_radiography_from_file(image_path, model_path=model_path)
+        except FileNotFoundError:
+            return (
+                jsonify(
+                    {
+                        "status": "error",
+                        "message": "Trained model artifact not found. Run python -m ml.models.train_radiography_model first.",
+                        "model_path": str(resolve_project_path(model_path)),
+                    }
+                ),
+                503,
+            )
+
+        return jsonify({"status": "completed", "input": {"image_ref": str(image_path)}, **prediction})
 
     return app
 

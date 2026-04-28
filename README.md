@@ -41,6 +41,29 @@ El pipeline genera artefactos en `ml/data/processed`:
 - `manifest_transformed.csv`: metadata lista para entrenamiento.
 - `analysis_report.json`: resumen analitico del dataset.
 
+## Modelo de IA
+
+El proyecto incluye un modelo supervisado para clasificar radiografias de torax en `NORMAL`,
+`PNEUMONIA` y `COVID19`. El entrenamiento se ejecuta con:
+
+```powershell
+.\.venv\Scripts\python.exe -m ml.models.train_radiography_model
+```
+
+El modelo se guarda en `ml/model_artifacts/radiography_classifier` junto con metricas, matriz de
+confusion y ficha tecnica. La justificacion esta documentada en `docs/specs/ai_model_sdd.md`.
+
+Ejemplo de inferencia desde la API:
+
+```http
+POST /api/v1/predict/radiography
+Content-Type: application/json
+
+{
+  "image_ref": "ml/data/Dataset/test/NORMAL/NORMAL(1266).jpg"
+}
+```
+
 ## Bases de datos
 
 - NeonDB/PostgreSQL: guarda tablas estructuradas del manifest, calidad y resumen.

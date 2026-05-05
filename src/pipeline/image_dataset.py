@@ -12,6 +12,7 @@ from PIL import Image, UnidentifiedImageError
 
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 LABELS = ("NORMAL", "PNEUMONIA", "COVID19")
 LABEL_TO_CLINICAL_NAME = {
     "NORMAL": "Sana",
@@ -45,6 +46,29 @@ def _sha256_file(path: Path) -> str:
         for chunk in iter(lambda: file.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _portable_path(path: Path) -> str:
+    resolved_path = path.resolve()
+    try:
+        return resolved_path.relative_to(PROJECT_ROOT).as_posix()
+    except ValueError:
+        return str(resolved_path)
+
+
+def _resolve_local_path(path_value: str | Path) -> Path:
+    path = Path(path_value)
+    if path.is_absolute():
+        return path
+    return PROJECT_ROOT / path
+
+
+def _storage_key(relative_path: str, storage_prefix: str = "") -> str:
+    normalized_prefix = storage_prefix.strip().strip("/").replace("\\", "/")
+    normalized_path = relative_path.strip().lstrip("/").replace("\\", "/")
+    if not normalized_prefix:
+        return normalized_path
+    return f"{normalized_prefix}/{normalized_path}"
 
 
 def _inspect_image(path: Path) -> ImageMetadata:
@@ -92,7 +116,12 @@ def _iter_image_files(dataset_root: Path) -> Iterable[tuple[str, str, Path]]:
                     yield split_dir.name.lower(), label_dir.name.upper(), image_path
 
 
-def build_manifest(dataset_root: Path, include_hash: bool = True) -> pd.DataFrame:
+def build_manifest(
+    dataset_root: Path,
+    include_hash: bool = True,
+    storage_provider: str = "dataset",
+    storage_prefix: str = "",
+) -> pd.DataFrame:
     dataset_root = dataset_root.resolve()
     if not dataset_root.exists():
         raise FileNotFoundError(f"Dataset root not found: {dataset_root}")
@@ -105,12 +134,15 @@ def build_manifest(dataset_root: Path, include_hash: bool = True) -> pd.DataFram
         metadata = _inspect_image(image_path)
         sha256 = _sha256_file(image_path) if include_hash else ""
         image_id = sha256[:16] if sha256 else f"{split}-{raw_label}-{image_path.stem}"
+        relative_path = image_path.relative_to(dataset_root).as_posix()
 
         rows.append(
             {
                 "image_id": image_id,
-                "source_path": str(image_path),
-                "relative_path": image_path.relative_to(dataset_root).as_posix(),
+                "source_path": _portable_path(image_path),
+                "relative_path": relative_path,
+                "storage_provider": storage_provider,
+                "storage_key": _storage_key(relative_path, storage_prefix),
                 "split": split,
                 "raw_label": raw_label,
                 "clinical_label": LABEL_TO_CLINICAL_NAME.get(raw_label, raw_label.title()),
@@ -191,12 +223,21 @@ def transform_manifest(
     dataframe = clean_manifest_dataframe.copy()
     width, height = target_size
 
+    if "storage_provider" not in dataframe.columns:
+        dataframe["storage_provider"] = "dataset"
+    if "storage_key" not in dataframe.columns:
+        dataframe["storage_key"] = dataframe["relative_path"].map(lambda value: _storage_key(str(value)))
+
     dataframe["class_id"] = dataframe["raw_label"].map(LABEL_TO_CLASS_ID)
     dataframe["target_width"] = width
     dataframe["target_height"] = height
     dataframe["pixel_scaling"] = "0_1"
     dataframe["color_mode"] = "grayscale"
     dataframe["model_input_shape"] = f"{height}x{width}x1"
+    dataframe["transformed_storage_key"] = dataframe.apply(
+        lambda row: _transformed_storage_key(row, target_size),
+        axis=1,
+    )
 
     if write_images:
         if transformed_images_dir is None:
@@ -211,8 +252,15 @@ def transform_manifest(
     return dataframe
 
 
+def _transformed_storage_key(row: pd.Series, target_size: tuple[int, int]) -> str:
+    width, height = target_size
+    relative_path = Path(str(row["relative_path"]).replace("\\", "/"))
+    transformed_path = relative_path.with_suffix(".png").as_posix()
+    return f"processed/images_{width}x{height}/{transformed_path}"
+
+
 def _write_transformed_image(row: pd.Series, output_root: Path, target_size: tuple[int, int]) -> str:
-    source_path = Path(str(row["source_path"]))
+    source_path = _resolve_local_path(str(row["source_path"]))
     split = str(row["split"])
     label = str(row["raw_label"])
     output_dir = output_root / split / label
@@ -223,7 +271,7 @@ def _write_transformed_image(row: pd.Series, output_root: Path, target_size: tup
         transformed = image.convert("L").resize(target_size)
         transformed.save(output_path)
 
-    return str(output_path)
+    return _portable_path(output_path)
 
 
 def summarize_manifest(dataframe: pd.DataFrame) -> dict[str, object]:

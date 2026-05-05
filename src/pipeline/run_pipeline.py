@@ -12,6 +12,7 @@ from src.pipeline.database import (
     save_output_to_mongo,
     write_dataframe_to_neon,
     write_json_summary_to_neon,
+    write_radiography_warehouse_to_neon,
 )
 from src.pipeline.image_dataset import (
     build_manifest,
@@ -38,7 +39,11 @@ def _read_csv(path: Path) -> pd.DataFrame:
 def run_ingestion() -> pd.DataFrame:
     settings = get_settings()
     log_event(settings, "ingestion", "info", "Building image manifest")
-    manifest = build_manifest(settings.dataset_root)
+    manifest = build_manifest(
+        settings.dataset_root,
+        storage_provider=settings.image_storage_provider,
+        storage_prefix=settings.image_storage_prefix,
+    )
     _save_csv(manifest, settings.raw_manifest_path)
     write_dataframe_to_neon(settings, manifest, "radiography_manifest_raw")
     save_output_to_mongo(
@@ -97,6 +102,7 @@ def run_transformation(
     )
     _save_csv(transformed, settings.transformed_manifest_path)
     write_dataframe_to_neon(settings, transformed, "radiography_manifest_transformed")
+    write_radiography_warehouse_to_neon(settings, transformed)
     save_output_to_mongo(
         settings,
         "radiography_transformation",

@@ -24,6 +24,7 @@ dependencies = [
   "matplotlib>=3.9.0,<4.0.0",
   "seaborn>=0.13.2,<1.0.0",
   "SQLAlchemy>=2.0.29,<3.0.0",
+  "alembic>=1.13.2,<2.0.0",
   "psycopg2-binary>=2.9.9,<3.0.0",
   "pymongo>=4.7.2,<5.0.0",
   "pyspark>=3.5.1,<4.0.0",

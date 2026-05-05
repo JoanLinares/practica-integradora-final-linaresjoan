@@ -26,6 +26,10 @@ El pipeline cubre cuatro fases:
 - `ml/data/processed/analysis_report.json`
 - Tablas estructuradas en NeonDB cuando `NEON_DATABASE_URL` esta configurado.
 - Logs y outputs documentales en MongoDB cuando `MONGO_URI` esta configurado.
+- NeonDB no debe almacenar rutas absolutas locales de imagenes. Los datos compartidos usan
+  `storage_provider`, `storage_key`, `relative_path`, `image_id` y `sha256`.
+- El manifest transformado se carga tambien en el esquema dimensional `warehouse`, con
+  dimensiones de imagen, etiqueta, split y calidad, y hechos de calidad y transformacion.
 
 ## Restricciones tecnicas
 
@@ -33,6 +37,8 @@ El pipeline cubre cuatro fases:
 - Mantener los artefactos procesados en `ml/data/processed`.
 - Usar MongoDB para logs y outputs no estructurados.
 - Usar NeonDB/PostgreSQL para datos estructurados.
+- Guardar imagenes fuera de la base de datos. La base guarda referencias portables, no rutas
+  locales como `C:\Users\...`.
 - Incluir una opcion de analisis escalable con PySpark.
 - Ejecutar PySpark con Java disponible, ya sea instalado localmente o incluido en Docker.
 - El pipeline debe poder ejecutarse desde CLI y desde notebooks.

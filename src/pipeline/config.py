@@ -40,6 +40,8 @@ class PipelineSettings:
     mongo_logs_collection: str
     mongo_outputs_collection: str
     mongo_timeout_ms: int
+    image_storage_provider: str
+    image_storage_prefix: str
 
 
 def get_settings() -> PipelineSettings:
@@ -67,4 +69,6 @@ def get_settings() -> PipelineSettings:
         mongo_logs_collection=os.getenv("MONGO_LOGS_COLLECTION", "logs"),
         mongo_outputs_collection=os.getenv("MONGO_OUTPUTS_COLLECTION", "outputs"),
         mongo_timeout_ms=int(os.getenv("MONGO_TIMEOUT_MS", "5000")),
+        image_storage_provider=os.getenv("PIPELINE_IMAGE_STORAGE_PROVIDER", "dataset"),
+        image_storage_prefix=os.getenv("PIPELINE_IMAGE_STORAGE_PREFIX", ""),
     )

@@ -91,3 +91,80 @@ Se interpreta que el proyecto ya cumple la parte de procesamiento de datos, pero
 ### Impacto estimado en productividad
 
 La IA permite pasar de un endpoint simulado a un modelo entrenable y documentado en poco tiempo. El equipo conserva la responsabilidad de interpretar metricas, justificar limitaciones y adaptar el discurso tecnico al formato de evaluacion.
+
+## Registro 2026-05-05-001
+
+### Prompt recibido
+
+El equipo indica que la migracion de NeonDB no funciona correctamente y solicita crear las migraciones
+en `src/database/neondb/migrations`, anadir las dependencias necesarias si hiciera falta y corregir
+el almacenamiento de imagenes para que no se suban rutas absolutas locales como
+`C:\Users\joanl\...`. Tambien se pide que la informacion quede guardada en formato Big Data,
+siguiendo un modelo dimensional con tablas de dimensiones y hechos.
+
+### Modelo utilizado
+
+- Herramienta: Codex de OpenAI.
+- Modelo: Codex basado en GPT-5.
+- Uso: revision del repositorio, ajuste de migraciones Alembic, modificacion del pipeline y
+  documentacion de la decision tecnica.
+
+### Interpretacion tecnica
+
+Se interpreta que el problema no es solo ejecutar Alembic, sino evitar que la base de datos
+compartida almacene rutas locales dependientes del ordenador de un miembro del equipo. En un
+contexto Big Data, las imagenes deben permanecer en almacenamiento de ficheros u objeto, mientras
+que NeonDB/PostgreSQL debe guardar metadata estructurada, claves estables y referencias portables.
+
+### Resultado generado
+
+- Se ajusta `src/database/neondb/migrations/env.py` para cargar `.env` al ejecutar Alembic.
+- Se crea la configuracion Alembic en `src/database/neondb/alembic.ini`.
+- Se crea la migracion `0001_create_star_schema.py` con el esquema dimensional `warehouse`.
+- Se crea la migracion `0002_replace_local_image_paths.py` para eliminar `source_path` de
+  `warehouse.dim_image` y usar `storage_provider` y `storage_key`.
+- Se crea la migracion `0003_replace_transformed_image_paths.py` para sustituir
+  `transformed_path` por `transformed_storage_key`.
+- Se actualiza el pipeline para generar `relative_path`, `storage_provider`, `storage_key` y
+  `transformed_storage_key`.
+- Se actualiza la carga a NeonDB para no subir columnas locales como `source_path` o
+  `transformed_path`.
+- Se implementa carga al modelo dimensional `warehouse` desde el manifest transformado.
+
+### Decisiones tomadas
+
+- Mantener `source_path` solo como dato local dentro de los CSV del pipeline cuando sea necesario
+  para entrenar o abrir imagenes desde el ordenador que ejecuta el proceso.
+- No persistir rutas absolutas locales en NeonDB, porque rompen la reproducibilidad y pueden
+  afectar al resto del equipo.
+- Usar `image_id` y `sha256` como identificadores estables de imagen.
+- Usar `relative_path` y `storage_key` como referencias portables para que otro companero pueda
+  resolver las imagenes en su propio entorno.
+- Separar metadata estructurada en tablas dimensionales: `dim_image`, `dim_label`, `dim_split`,
+  `dim_quality_status`, `fact_image_quality` y `fact_image_transform`.
+- Validar que las dependencias necesarias para este bloque estan declaradas en el proyecto:
+  `alembic`, `SQLAlchemy`, `python-dotenv` y `psycopg2-binary`.
+
+### Casos donde la IA acerto
+
+- Detecto que ejecutar `env.py` directamente no es el flujo correcto y que debe usarse Alembic.
+- Identifico que Alembic no estaba cargando `.env`, por eso no encontraba `NEON_DATABASE_URL`.
+- Detecto el riesgo de subir rutas absolutas locales de imagenes a una base compartida.
+- Propuso una referencia portable mediante `storage_provider`, `storage_key`, `relative_path`,
+  `image_id` y `sha256`.
+- Cargo la metadata en un esquema Big Data dimensional en lugar de depender solo de tablas planas.
+
+### Casos que requieren revision humana
+
+- Decidir si en despliegue final las imagenes se quedaran en el dataset local, en un volumen Docker
+  compartido o en almacenamiento tipo MinIO/S3.
+- Confirmar si el profesor espera que se guarden las imagenes transformadas fisicamente o si basta
+  con guardar la referencia `transformed_storage_key`.
+- Revisar que `.env` no se suba al repositorio porque contiene credenciales reales.
+- Validar con el companero que su dataset conserva la misma estructura relativa de carpetas.
+
+### Impacto estimado en productividad
+
+La IA ayudo a convertir una migracion que inicialmente fallaba en un flujo reproducible con Alembic
+y un esquema dimensional mas cercano a una arquitectura Big Data real. Tambien redujo el riesgo de
+dependencias locales entre miembros del equipo al evitar rutas absolutas en NeonDB.

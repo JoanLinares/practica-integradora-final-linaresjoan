@@ -1,10 +1,48 @@
 name: hospital-intelligent-support
 
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: Dockerfile
+    target: airflow
+  environment: &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@airflow-postgres:5432/airflow
+    AIRFLOW__WEBSERVER__SECRET_KEY: "${AIRFLOW_WEBSERVER_SECRET_KEY:-hospital-airflow-local-secret-key-change-me}"
+    NEON_DATABASE_URL: "${NEON_DATABASE_URL}"
+    DATABASE_URL: "${NEON_DATABASE_URL}"
+    POSTGRES_SSL_MODE: "${POSTGRES_SSL_MODE:-require}"
+    MONGO_URI: "${MONGO_URI:-}"
+    MONGO_DB: "${MONGO_DB:-hospital_support}"
+    MONGO_LOGS_COLLECTION: "${MONGO_LOGS_COLLECTION:-logs}"
+    MONGO_OUTPUTS_COLLECTION: "${MONGO_OUTPUTS_COLLECTION:-outputs}"
+    MONGO_TIMEOUT_MS: "${MONGO_TIMEOUT_MS:-5000}"
+    PYTHONPATH: /opt/airflow/project
+    PIPELINE_DATASET_ROOT: /opt/airflow/project/ml/data/Dataset
+    PIPELINE_PROCESSED_DIR: /opt/airflow/project/ml/data/processed
+    PIPELINE_IMAGE_STORAGE_PROVIDER: "${PIPELINE_IMAGE_STORAGE_PROVIDER:-dataset}"
+    PIPELINE_IMAGE_STORAGE_PREFIX: "${PIPELINE_IMAGE_STORAGE_PREFIX:-}"
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./app.py:/opt/airflow/project/app.py
+    - ./src:/opt/airflow/project/src
+    - ./ml:/opt/airflow/project/ml
+    - ./config:/opt/airflow/project/config
+    - airflow_logs:/opt/airflow/logs
+  depends_on:
+    airflow-postgres:
+      condition: service_healthy
+
 services:
   app:
+    profiles:
+      - app
     build:
       context: .
       dockerfile: Dockerfile
+      target: app
     container_name: hospital-support-app
     restart: unless-stopped
     ports:
@@ -36,7 +74,73 @@ services:
       retries: 3
       start_period: 15s
 
+  airflow-postgres:
+    image: postgres:15
+    container_name: hospital-support-airflow-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  airflow-init:
+    <<: *airflow-common
+    container_name: hospital-support-airflow-init
+    restart: "no"
+    environment:
+      <<: *airflow-common-env
+      _AIRFLOW_WWW_USER_USERNAME: "${APACHE_AIRFLOW_USERNAME:-admin}"
+      _AIRFLOW_WWW_USER_PASSWORD: "${APACHE_AIRFLOW_PASSWORD:-admin}"
+    command:
+      - bash
+      - -c
+      - |
+        set -e
+        airflow db migrate
+        airflow users create \
+          --username "$${_AIRFLOW_WWW_USER_USERNAME}" \
+          --password "$${_AIRFLOW_WWW_USER_PASSWORD}" \
+          --firstname Admin \
+          --lastname Hospital \
+          --role Admin \
+          --email admin@example.com || true
+
+  airflow-webserver:
+    <<: *airflow-common
+    container_name: hospital-support-airflow-webserver
+    restart: unless-stopped
+    command: webserver
+    ports:
+      - "${APACHE_AIRFLOW_PORT:-8080}:8080"
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    container_name: hospital-support-airflow-scheduler
+    restart: unless-stopped
+    command: scheduler
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+
   mongo:
+    profiles:
+      - app
+      - local-mongo
     image: mongo:7
     container_name: hospital-support-mongo
     restart: unless-stopped
@@ -52,4 +156,6 @@ services:
       start_period: 20s
 
 volumes:
+  airflow_logs:
+  airflow_postgres_data:
   mongo_data:

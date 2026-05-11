@@ -34,6 +34,85 @@ def prepare_dataframe_for_neon(dataframe: pd.DataFrame) -> pd.DataFrame:
     return shared_dataframe
 
 
+def _quote_identifier(identifier: str) -> str:
+    return f'"{identifier.replace(chr(34), chr(34) * 2)}"'
+
+
+def _qualified_table_name(table_name: str, schema: str | None = None) -> str:
+    quoted_table = _quote_identifier(table_name)
+    if not schema:
+        return quoted_table
+    return f"{_quote_identifier(schema)}.{quoted_table}"
+
+
+def _normalize_sql_value(value: Any) -> str | None:
+    if isinstance(value, (dict, list, tuple)):
+        return json.dumps(value, ensure_ascii=True, default=_json_default)
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if hasattr(value, "item"):
+        value = value.item()
+    if pd.isna(value):
+        return None
+    return str(value)
+
+
+def _write_dataframe_table(
+    connection,
+    dataframe: pd.DataFrame,
+    table_name: str,
+    schema: str | None = None,
+    if_exists: str = "replace",
+    chunksize: int = 500,
+) -> None:
+    columns = [str(column) for column in dataframe.columns]
+    if not columns:
+        raise ValueError(f"Dataframe for table {table_name} does not contain columns")
+
+    if schema:
+        connection.execute(text(f"CREATE SCHEMA IF NOT EXISTS {_quote_identifier(schema)}"))
+
+    qualified_table = _qualified_table_name(table_name, schema)
+    column_definitions = ", ".join(f"{_quote_identifier(column)} TEXT" for column in columns)
+
+    if if_exists == "replace":
+        connection.execute(text(f"DROP TABLE IF EXISTS {qualified_table}"))
+        connection.execute(text(f"CREATE TABLE {qualified_table} ({column_definitions})"))
+    elif if_exists == "append":
+        connection.execute(text(f"CREATE TABLE IF NOT EXISTS {qualified_table} ({column_definitions})"))
+    elif if_exists == "fail":
+        connection.execute(text(f"CREATE TABLE {qualified_table} ({column_definitions})"))
+    else:
+        raise ValueError(f"Unsupported if_exists value: {if_exists}")
+
+    if dataframe.empty:
+        return
+
+    insert_columns = ", ".join(_quote_identifier(column) for column in columns)
+    values_clause = ", ".join(f":value_{index}" for index in range(len(columns)))
+    insert_statement = text(
+        f"INSERT INTO {qualified_table} ({insert_columns}) VALUES ({values_clause})"
+    )
+
+    records: list[dict[str, str | None]] = []
+    for row in dataframe.itertuples(index=False, name=None):
+        records.append(
+            {
+                f"value_{index}": _normalize_sql_value(value)
+                for index, value in enumerate(row)
+            }
+        )
+
+        if len(records) >= chunksize:
+            connection.execute(insert_statement, records)
+            records = []
+
+    if records:
+        connection.execute(insert_statement, records)
+
+
 def _mongo_database(settings: PipelineSettings):
     if not settings.mongo_uri:
         return None
@@ -107,14 +186,7 @@ def write_dataframe_to_neon(
         engine = create_engine(settings.neon_database_url, pool_pre_ping=True)
         shared_dataframe = prepare_dataframe_for_neon(dataframe)
         with engine.begin() as connection:
-            shared_dataframe.to_sql(
-                table_name,
-                con=connection,
-                if_exists=if_exists,
-                index=False,
-                chunksize=500,
-                method="multi",
-            )
+            _write_dataframe_table(connection, shared_dataframe, table_name, if_exists=if_exists)
         return True
     except (SQLAlchemyError, ValueError) as exc:
         print(f"[WARN][neon] Table {table_name} not saved: {exc.__class__.__name__}")
@@ -139,15 +211,12 @@ def write_radiography_warehouse_to_neon(
         engine = create_engine(settings.neon_database_url, pool_pre_ping=True)
         shared_dataframe = prepare_dataframe_for_neon(dataframe)
         with engine.begin() as connection:
-            connection.execute(text("CREATE SCHEMA IF NOT EXISTS warehouse"))
-            shared_dataframe.to_sql(
+            _write_dataframe_table(
+                connection,
+                shared_dataframe,
                 "_stg_radiography_manifest",
-                con=connection,
                 schema="warehouse",
                 if_exists="replace",
-                index=False,
-                chunksize=500,
-                method="multi",
             )
             connection.execute(text(_WAREHOUSE_LOAD_SQL))
             connection.execute(text('DROP TABLE IF EXISTS warehouse."_stg_radiography_manifest"'))

@@ -168,3 +168,195 @@ que NeonDB/PostgreSQL debe guardar metadata estructurada, claves estables y refe
 La IA ayudo a convertir una migracion que inicialmente fallaba en un flujo reproducible con Alembic
 y un esquema dimensional mas cercano a una arquitectura Big Data real. Tambien redujo el riesgo de
 dependencias locales entre miembros del equipo al evitar rutas absolutas en NeonDB.
+
+## Registro 2026-05-11-001
+
+### Prompt recibido
+
+El equipo solicita modificar `Dockerfile` y `docker-compose.yml` para incorporar Apache Airflow
+usando el usuario y la contrasena definidos en `.env`, crear un DAG que ejecute la pipeline cada
+dia a las 02:00 de la madrugada y documentar profesionalmente el prompt dentro del diario de
+desarrollo asistido por IA.
+
+### Modelo utilizado
+
+- Herramienta: Codex de OpenAI.
+- Modelo: Codex basado en GPT-5.
+- Uso: revision de la configuracion Docker existente, incorporacion de Airflow, creacion del DAG
+  de orquestacion y documentacion tecnica del cambio.
+
+### Interpretacion tecnica
+
+Se interpreta que el proyecto necesita una capa de orquestacion reproducible para automatizar la
+pipeline ya implementada en `src.pipeline.run_pipeline`. La solucion debe mantener la app Flask
+actual y anadir Airflow como servicio independiente, reutilizando las variables de entorno del
+proyecto sin copiar credenciales dentro del codigo fuente.
+
+### Resultado generado
+
+- Se adapta el `Dockerfile` con dos targets: `app` para la aplicacion existente y `airflow` para
+  ejecutar Apache Airflow con las dependencias necesarias de la pipeline.
+- Se actualiza `docker-compose.yml` para incluir `airflow-postgres`, `airflow-init`,
+  `airflow-webserver` y `airflow-scheduler`.
+- Se configura la creacion del usuario administrador de Airflow mediante
+  `APACHE_AIRFLOW_USERNAME` y `APACHE_AIRFLOW_PASSWORD` desde `.env`.
+- Se crea el DAG `hospital_radiography_pipeline_daily`, planificado con cron `0 2 * * *` y zona
+  horaria `Europe/Madrid`.
+- El DAG ejecuta `python -m src.pipeline.run_pipeline --all` desde el proyecto montado en el
+  contenedor de Airflow.
+
+### Decisiones tomadas
+
+- Separar la imagen de la app y la imagen de Airflow mediante targets de Docker para no mezclar
+  responsabilidades de arranque.
+- Usar Postgres interno para los metadatos de Airflow, evitando SQLite en un entorno con webserver
+  y scheduler separados.
+- Mantener las credenciales fuera del repositorio y leerlas desde `.env` en tiempo de ejecucion.
+- Montar `src`, `ml`, `config` y `dags` como volumenes para que Airflow ejecute siempre la version
+  actual del codigo local.
+- Desactivar `catchup` para que Airflow no lance ejecuciones historicas si el servicio se inicia
+  despues de varios dias apagado.
+
+### Casos donde la IA acerto
+
+- Detecto que la pipeline real ya existe como modulo ejecutable y no era necesario duplicar logica
+  dentro del DAG.
+- Evito escribir usuario o contrasena directamente en el DAG o en el `Dockerfile`.
+- Propuso un `airflow-init` idempotente para migrar la base de Airflow y crear el usuario admin.
+- Configuro la planificacion diaria a las 02:00 con zona horaria explicita.
+
+### Casos que requieren revision humana
+
+- Validar que `.env` no se suba al repositorio porque contiene credenciales reales.
+- Confirmar que el dataset esta disponible en `ml/data/Dataset` antes de activar el DAG.
+- Revisar en la interfaz de Airflow que el DAG queda habilitado y que el primer run finaliza sin
+  errores de conexion con NeonDB o MongoDB.
+- Decidir si en la entrega se desea ejecutar tambien el resumen Spark anadiendo `--spark` al
+  comando del DAG.
+
+### Impacto estimado en productividad
+
+La IA acelera el paso de una ejecucion manual de pipeline a una orquestacion diaria verificable en
+Airflow. Esto mejora la reproducibilidad de la entrega, centraliza logs de ejecucion y permite al
+equipo demostrar automatizacion operativa sin reescribir la logica de procesamiento.
+
+## Registro 2026-05-11-002
+
+### Prompt recibido
+
+El equipo informa que `docker compose up --build` falla durante la construccion de la imagen de la
+aplicacion porque `openjdk-17-jre-headless` no tiene candidato de instalacion en la imagen base
+`python:3.13-slim`.
+
+### Modelo utilizado
+
+- Herramienta: Codex de OpenAI.
+- Modelo: Codex basado en GPT-5.
+- Uso: diagnostico del error de build Docker, ajuste minimo de la imagen base y validacion del
+  fichero Compose.
+
+### Interpretacion tecnica
+
+Se interpreta que el fallo no esta en la configuracion de Airflow, sino en el cambio de distribucion
+Debian usada por `python:3.13-slim`. La etiqueta generica pasa a resolver sobre una version donde
+el paquete `openjdk-17-jre-headless` ya no esta disponible y se propone OpenJDK 21 como sustituto.
+Como PySpark suele estar mejor soportado con Java 17 en este proyecto, se decide fijar la variante
+Bookworm de la imagen Python en lugar de cambiar la version de Java.
+
+### Resultado generado
+
+- Se cambia el argumento `APP_PYTHON_IMAGE` del `Dockerfile` a `python:3.13-slim-bookworm`.
+- Se conserva `openjdk-17-jre-headless` y `JAVA_HOME` para mantener compatibilidad con PySpark.
+- Se valida que `docker compose config --services` sigue resolviendo correctamente los servicios.
+
+### Decisiones tomadas
+
+- Preferir una imagen base Debian estable y compatible con Java 17 antes que migrar a Java 21 sin
+  probar la compatibilidad completa de PySpark.
+- Mantener el cambio acotado al `Dockerfile`, sin modificar la configuracion funcional del DAG ni
+  los servicios de Airflow.
+
+### Casos donde la IA acerto
+
+- Identifico que el problema era de disponibilidad de paquete en Debian y no de sintaxis Docker.
+- Propuso una correccion pequena y reversible.
+- Evito introducir una version de Java potencialmente menos compatible con la pipeline Spark.
+
+### Casos que requieren revision humana
+
+- Ejecutar de nuevo `docker compose up --build` para confirmar la construccion completa en Docker
+  Desktop.
+- Validar que la parte Spark de la pipeline sigue funcionando dentro del contenedor si se activa
+  el flag `--spark`.
+
+### Impacto estimado en productividad
+
+La IA redujo el tiempo de diagnostico del build al identificar la relacion entre etiqueta Docker,
+distribucion Debian y paquete OpenJDK. El cambio deja el entorno mas reproducible, ya que evita
+depender del comportamiento cambiante de una etiqueta base generica.
+
+## Registro 2026-05-11-003
+
+### Prompt recibido
+
+El equipo solicita que el DAG de Airflow deje de tener una unica tarea, distribuya la pipeline en
+tareas diferenciadas y corrija el fallo de ejecucion observado en Airflow:
+`AttributeError: 'Connection' object has no attribute 'cursor'`. Tambien solicita documentar el
+prompt y la solucion de forma profesional en el diario de desarrollo.
+
+### Modelo utilizado
+
+- Herramienta: Codex de OpenAI.
+- Modelo: Codex basado en GPT-5.
+- Uso: analisis de logs de Airflow, refactor del DAG, correccion de la carga a NeonDB y
+  documentacion tecnica del incidente.
+
+### Interpretacion tecnica
+
+Se interpreta que el DAG debe representar las fases reales de la pipeline: ingesta, limpieza,
+transformacion y analisis. El error de ejecucion no procede de Airflow como orquestador, sino de la
+capa de persistencia en NeonDB, donde `pandas.to_sql` esta recibiendo una conexion SQLAlchemy que
+en el entorno de Airflow no se reconoce como conexion compatible y acaba intentando usar un metodo
+`cursor` inexistente.
+
+### Resultado generado
+
+- Se divide el DAG `hospital_radiography_pipeline_daily` en cuatro tareas encadenadas:
+  `ingest_manifest`, `clean_quality`, `transform_metadata` y `analyze_dataset`.
+- Cada tarea ejecuta la fase correspondiente del modulo `src.pipeline.run_pipeline`.
+- Se mantiene la planificacion diaria a las 02:00 en zona horaria `Europe/Madrid`.
+- Se sustituye el uso de `pandas.to_sql` para NeonDB por una escritura controlada con SQLAlchemy
+  Core, creando tablas de texto e insertando registros por lotes.
+- Se mantiene la eliminacion de columnas locales como `source_path` y `transformed_path` antes de
+  persistir datos compartidos.
+
+### Decisiones tomadas
+
+- Usar tareas Bash independientes para que Airflow muestre claramente que fase falla y que fase
+  queda completada.
+- Evitar pasar DataFrames por XCom; las fases se comunican mediante artefactos CSV/JSON en
+  `ml/data/processed`, que ya era el contrato de la pipeline.
+- Evitar actualizar SQLAlchemy dentro de la imagen oficial de Airflow, porque podria romper las
+  dependencias internas del propio Airflow.
+- Implementar una escritura SQL propia y estable para los casos usados por el proyecto.
+
+### Casos donde la IA acerto
+
+- Detecto que una sola tarea dificultaba la observabilidad del flujo en Airflow.
+- Identifico que el error `cursor` venia de la integracion Pandas/SQLAlchemy en la carga a NeonDB.
+- Mantuvo el DAG como orquestador y dejo la logica de negocio en `src.pipeline`.
+- Preservo el esquema dimensional `warehouse` y la carga por staging.
+
+### Casos que requieren revision humana
+
+- Refrescar Airflow o reiniciar el scheduler para que detecte la nueva estructura del DAG.
+- Lanzar una nueva ejecucion manual y revisar cada tarea en la vista Graph/Grid.
+- Confirmar que las credenciales y conectividad de NeonDB y MongoDB siguen vigentes en `.env`.
+- Si se desea ejecutar PySpark desde Airflow, anadir una tarea adicional o activar `--spark` en la
+  fase de analisis.
+
+### Impacto estimado en productividad
+
+La IA convierte el DAG en una orquestacion mas profesional y auditable. Separar tareas permite
+identificar fallos por fase, reintentar con mas precision y explicar mejor la arquitectura de datos
+del proyecto durante la defensa o entrega tecnica.

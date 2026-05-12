@@ -25,6 +25,21 @@ Como integrador clinico, quiero solicitar la inferencia de una radiografia de to
 
 ---
 
+### User Story 1.1 - Subir una imagen para inferencia (Priority: P1)
+
+Como operador clinico, quiero subir una imagen de radiografia directamente para recibir la clasificacion sin depender de rutas locales, de modo que el flujo sea usable desde el portal web.
+
+**Why this priority**: El portal web requiere una via simple para ejecutar inferencias sin exponer rutas locales.
+
+**Independent Test**: Se puede probar subiendo una imagen valida y verificando que la API devuelve la clasificacion.
+
+**Acceptance Scenarios**:
+
+1. **Given** una imagen valida, **When** se sube a la API, **Then** se devuelve una clasificacion con sus probabilidades.
+2. **Given** una imagen invalida o vacia, **When** se intenta subir, **Then** se devuelve un error claro y no se procesa la solicitud.
+
+---
+
 ### User Story 2 - Verificar salud del servicio (Priority: P2)
 
 Como operador de TI, quiero consultar endpoints de salud para conocer el estado general del servicio y el estado de sus dependencias criticas, de modo que pueda actuar ante degradaciones.
@@ -73,6 +88,7 @@ Como integrador, quiero consultar un endpoint de informacion para conocer versio
 - **FR-006**: El sistema DEBE indicar indisponibilidad temporal cuando la inferencia no pueda ejecutarse por falta de artefactos.
 - **FR-007**: El sistema DEBE exponer un endpoint de informacion con version, endpoints disponibles y clases soportadas.
 - **FR-008**: El sistema DEBE entregar respuestas en un formato estructurado y consistente para salud, informacion e inferencia.
+- **FR-009**: El sistema DEBE aceptar carga directa de imagenes para inferencia cuando el flujo clinico lo requiera.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -95,4 +111,4 @@ Como integrador, quiero consultar un endpoint de informacion para conocer versio
 - El control de acceso se apoya en los mecanismos existentes del entorno hospitalario.
 - Las referencias de imagen apuntan a radiografias accesibles para el servicio.
 - Los artefactos de inferencia ya estan entrenados y disponibles en el entorno.
-- La version inicial no contempla carga directa de archivos; solo referencias de imagen.
+- La API acepta referencias de imagen y carga directa cuando el canal de uso lo requiere.

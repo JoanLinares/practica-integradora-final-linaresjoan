@@ -1,0 +1,371 @@
+const API_BASE = "/api/v1";
+
+const elements = {
+  patientsCount: document.getElementById("patientsCount"),
+  inferenceCount: document.getElementById("inferenceCount"),
+  healthStatus: document.getElementById("healthStatus"),
+  healthMeta: document.getElementById("healthMeta"),
+  patientsTableBody: document.getElementById("patientsTableBody"),
+  patientForm: document.getElementById("patientForm"),
+  patientFormTitle: document.getElementById("patientFormTitle"),
+  patientFormSubmit: document.getElementById("patientFormSubmit"),
+  patientFormReset: document.getElementById("patientFormReset"),
+  refreshPatients: document.getElementById("refreshPatients"),
+  uploadForm: document.getElementById("uploadForm"),
+  uploadFile: document.getElementById("uploadFile"),
+  uploadPatient: document.getElementById("uploadPatient"),
+  uploadPreview: document.getElementById("uploadPreview"),
+  uploadStatus: document.getElementById("uploadStatus"),
+  uploadReset: document.getElementById("uploadReset"),
+  inferenceResult: document.getElementById("inferenceResult"),
+  probabilities: document.getElementById("probabilities"),
+  inferenceHistory: document.getElementById("inferenceHistory"),
+  refreshInferences: document.getElementById("refreshInferences"),
+  lastInference: document.getElementById("lastInference"),
+  lastPatient: document.getElementById("lastPatient"),
+  toast: document.getElementById("toast"),
+};
+
+const state = {
+  patients: [],
+  inferences: [],
+};
+
+function showToast(message) {
+  elements.toast.textContent = message;
+  elements.toast.classList.add("show");
+  setTimeout(() => elements.toast.classList.remove("show"), 2400);
+}
+
+async function fetchJson(url, options = {}) {
+  const config = { headers: {}, ...options };
+  if (config.body && !(config.body instanceof FormData)) {
+    config.headers["Content-Type"] = "application/json";
+    config.body = JSON.stringify(config.body);
+  }
+  const response = await fetch(url, config);
+  let payload = {};
+  try {
+    payload = await response.json();
+  } catch (error) {
+    payload = {};
+  }
+  if (!response.ok) {
+    throw new Error(payload.message || "Request failed");
+  }
+  return payload;
+}
+
+function formatDate(value) {
+  if (!value) {
+    return "Sin datos";
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return date.toLocaleString("es-ES", { dateStyle: "medium", timeStyle: "short" });
+}
+
+function riskTag(risk) {
+  const normalized = (risk || "").toLowerCase();
+  if (normalized === "alta") {
+    return "tag high";
+  }
+  if (normalized === "baja") {
+    return "tag low";
+  }
+  return "tag medium";
+}
+
+function renderPatients() {
+  elements.patientsTableBody.innerHTML = "";
+  if (!state.patients.length) {
+    const row = document.createElement("tr");
+    row.innerHTML = "<td colspan=\"6\">Sin pacientes registrados.</td>";
+    elements.patientsTableBody.appendChild(row);
+    return;
+  }
+
+  state.patients.forEach((patient) => {
+    const row = document.createElement("tr");
+    row.innerHTML = `
+      <td>${patient.id}</td>
+      <td>${patient.full_name || ""}</td>
+      <td>${patient.age ?? "-"}</td>
+      <td>${patient.diagnosis || "-"}</td>
+      <td><span class="${riskTag(patient.risk_level)}">${patient.risk_level || "media"}</span></td>
+      <td>
+        <button class="ghost" data-action="edit" data-id="${patient.id}">Editar</button>
+        <button class="ghost" data-action="delete" data-id="${patient.id}">Eliminar</button>
+      </td>
+    `;
+    elements.patientsTableBody.appendChild(row);
+  });
+}
+
+function renderPatientSelect() {
+  elements.uploadPatient.innerHTML = "<option value=\"\">Sin asociar</option>";
+  state.patients.forEach((patient) => {
+    const option = document.createElement("option");
+    option.value = patient.id;
+    option.textContent = `${patient.full_name || patient.id} (${patient.id})`;
+    elements.uploadPatient.appendChild(option);
+  });
+}
+
+function renderStats() {
+  elements.patientsCount.textContent = state.patients.length.toString();
+  elements.inferenceCount.textContent = state.inferences.length.toString();
+  const lastInference = state.inferences[0];
+  elements.lastInference.textContent = lastInference
+    ? `${lastInference.prediction || "Sin etiqueta"} · ${formatDate(lastInference.predicted_at)}`
+    : "Sin datos";
+  const lastPatient = state.patients[state.patients.length - 1];
+  elements.lastPatient.textContent = lastPatient
+    ? `${lastPatient.full_name || lastPatient.id} · ${formatDate(lastPatient.updated_at)}`
+    : "Sin datos";
+}
+
+function renderHistory() {
+  elements.inferenceHistory.innerHTML = "";
+  if (!state.inferences.length) {
+    const item = document.createElement("li");
+    item.className = "history-item";
+    item.textContent = "Sin historial disponible.";
+    elements.inferenceHistory.appendChild(item);
+    return;
+  }
+
+  state.inferences.slice(0, 6).forEach((record) => {
+    const item = document.createElement("li");
+    item.className = "history-item";
+    item.innerHTML = `
+      <div class="history-title">${record.prediction || "Sin etiqueta"} · ${record.patient_id || "Paciente no asociado"}</div>
+      <div class="history-meta">${formatDate(record.predicted_at)} | ${record.image_ref || "Sin imagen"}</div>
+    `;
+    elements.inferenceHistory.appendChild(item);
+  });
+}
+
+function renderProbabilities(probabilities) {
+  elements.probabilities.innerHTML = "";
+  if (!probabilities || Object.keys(probabilities).length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "result-meta";
+    empty.textContent = "Sin probabilidades disponibles.";
+    elements.probabilities.appendChild(empty);
+    return;
+  }
+  Object.entries(probabilities).forEach(([label, value]) => {
+    const percentage = Math.round((value || 0) * 100);
+    const item = document.createElement("div");
+    item.className = "probability";
+    item.innerHTML = `
+      <div class="probability-label">
+        <span>${label}</span>
+        <span>${percentage}%</span>
+      </div>
+      <div class="probability-bar">
+        <div class="probability-fill" style="width: ${percentage}%;"></div>
+      </div>
+    `;
+    elements.probabilities.appendChild(item);
+  });
+}
+
+function renderResult(inference) {
+  elements.inferenceResult.innerHTML = "";
+  const title = document.createElement("p");
+  title.className = "result-label";
+  title.textContent = "Resultado del modelo";
+  const heading = document.createElement("h4");
+  heading.textContent = inference?.prediction || "Sin resultados";
+  const meta = document.createElement("p");
+  meta.className = "result-meta";
+  if (typeof inference?.confidence === "number") {
+    meta.textContent = `Confianza estimada: ${Math.round(inference.confidence * 100)}%`;
+  } else {
+    meta.textContent = "Confianza no disponible";
+  }
+  const probabilities = document.createElement("div");
+  probabilities.id = "probabilities";
+  probabilities.className = "probabilities";
+  elements.inferenceResult.appendChild(title);
+  elements.inferenceResult.appendChild(heading);
+  elements.inferenceResult.appendChild(meta);
+  elements.inferenceResult.appendChild(probabilities);
+  renderProbabilities(inference?.probabilities || {});
+}
+
+async function loadPatients() {
+  const payload = await fetchJson(`${API_BASE}/patients`);
+  state.patients = payload.patients || [];
+  renderPatients();
+  renderPatientSelect();
+  renderStats();
+}
+
+async function loadInferences() {
+  const payload = await fetchJson(`${API_BASE}/inference`);
+  state.inferences = payload.inferences || [];
+  renderHistory();
+  renderStats();
+}
+
+async function loadHealth() {
+  try {
+    const payload = await fetchJson("/api/health");
+    const database = payload.database || {};
+    const db = database.neondb?.connected ? "NeonDB ok" : "NeonDB off";
+    const mongo = database.mongodb?.connected ? "Mongo ok" : "Mongo off";
+    elements.healthStatus.textContent = "Operativo";
+    elements.healthMeta.textContent = `${db} | ${mongo}`;
+  } catch (error) {
+    elements.healthStatus.textContent = "Degradado";
+    elements.healthMeta.textContent = "Sin respuesta";
+  }
+}
+
+function resetPatientForm() {
+  elements.patientForm.reset();
+  elements.patientForm.dataset.editId = "";
+  elements.patientFormTitle.textContent = "Registrar paciente";
+  elements.patientFormSubmit.textContent = "Guardar";
+}
+
+function fillPatientForm(patient) {
+  elements.patientForm.full_name.value = patient.full_name || "";
+  elements.patientForm.age.value = patient.age ?? "";
+  elements.patientForm.sex.value = patient.sex || "";
+  elements.patientForm.diagnosis.value = patient.diagnosis || "";
+  elements.patientForm.conditions.value = (patient.conditions || []).join(", ");
+  elements.patientForm.risk_level.value = patient.risk_level || "media";
+  elements.patientForm.notes.value = patient.notes || "";
+  elements.patientForm.dataset.editId = patient.id;
+  elements.patientFormTitle.textContent = `Editar paciente ${patient.id}`;
+  elements.patientFormSubmit.textContent = "Actualizar";
+}
+
+async function handlePatientSubmit(event) {
+  event.preventDefault();
+  const payload = {
+    full_name: elements.patientForm.full_name.value,
+    age: elements.patientForm.age.value,
+    sex: elements.patientForm.sex.value,
+    diagnosis: elements.patientForm.diagnosis.value,
+    conditions: elements.patientForm.conditions.value,
+    risk_level: elements.patientForm.risk_level.value,
+    notes: elements.patientForm.notes.value,
+  };
+  const editId = elements.patientForm.dataset.editId;
+  if (editId) {
+    await fetchJson(`${API_BASE}/patients/${editId}`, { method: "PUT", body: payload });
+    showToast("Paciente actualizado");
+  } else {
+    await fetchJson(`${API_BASE}/patients`, { method: "POST", body: payload });
+    showToast("Paciente registrado");
+  }
+  resetPatientForm();
+  await loadPatients();
+}
+
+async function handlePatientAction(event) {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) {
+    return;
+  }
+  const action = target.dataset.action;
+  const patientId = target.dataset.id;
+  if (!action || !patientId) {
+    return;
+  }
+  const patient = state.patients.find((item) => item.id === patientId);
+  if (!patient) {
+    return;
+  }
+  if (action === "edit") {
+    fillPatientForm(patient);
+  }
+  if (action === "delete") {
+    await fetchJson(`${API_BASE}/patients/${patientId}`, { method: "DELETE" });
+    showToast("Paciente eliminado");
+    await loadPatients();
+  }
+}
+
+function resetUploadForm() {
+  elements.uploadForm.reset();
+  elements.uploadPreview.querySelector("img").style.display = "none";
+  elements.uploadStatus.textContent = "Formato permitido: JPG o PNG.";
+}
+
+async function handleUploadSubmit(event) {
+  event.preventDefault();
+  const file = elements.uploadFile.files[0];
+  if (!file) {
+    elements.uploadStatus.textContent = "Selecciona una imagen para continuar.";
+    return;
+  }
+  const formData = new FormData(elements.uploadForm);
+  try {
+    elements.uploadStatus.textContent = "Procesando inferencia...";
+    const payload = await fetchJson(`${API_BASE}/predict/radiography/upload`, {
+      method: "POST",
+      body: formData,
+    });
+    renderResult(payload.inference);
+    await loadInferences();
+    await loadPatients();
+    elements.uploadStatus.textContent = "Inferencia completada.";
+    showToast("Resultado disponible");
+  } catch (error) {
+    elements.uploadStatus.textContent = `Error: ${error.message}`;
+  }
+}
+
+function handlePreviewChange() {
+  const file = elements.uploadFile.files[0];
+  const previewImage = elements.uploadPreview.querySelector("img");
+  if (!file) {
+    previewImage.style.display = "none";
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = (event) => {
+    previewImage.src = event.target.result;
+    previewImage.style.display = "block";
+  };
+  reader.readAsDataURL(file);
+}
+
+function bindScrollButtons() {
+  document.querySelectorAll("[data-scroll]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const target = button.getAttribute("data-scroll");
+      if (!target) {
+        return;
+      }
+      const element = document.querySelector(target);
+      if (element) {
+        element.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+  });
+}
+
+async function init() {
+  bindScrollButtons();
+  elements.patientForm.addEventListener("submit", handlePatientSubmit);
+  elements.patientFormReset.addEventListener("click", resetPatientForm);
+  elements.patientsTableBody.addEventListener("click", handlePatientAction);
+  elements.refreshPatients.addEventListener("click", loadPatients);
+  elements.refreshInferences.addEventListener("click", loadInferences);
+  elements.uploadForm.addEventListener("submit", handleUploadSubmit);
+  elements.uploadReset.addEventListener("click", resetUploadForm);
+  elements.uploadFile.addEventListener("change", handlePreviewChange);
+
+  await Promise.all([loadPatients(), loadInferences(), loadHealth()]);
+}
+
+init();

@@ -360,3 +360,108 @@ en el entorno de Airflow no se reconoce como conexion compatible y acaba intenta
 La IA convierte el DAG en una orquestacion mas profesional y auditable. Separar tareas permite
 identificar fallos por fase, reintentar con mas precision y explicar mejor la arquitectura de datos
 del proyecto durante la defensa o entrega tecnica.
+
+## Registro 2026-05-12-001
+
+### Prompt recibido
+
+El equipo solicita seguir el enunciado y construir una web con administracion de usuarios y sus
+enfermedades, carga de imagenes para inferencia y resultados visibles en el portal. Ademas se pide
+pasar el trabajo por Spec Kit (SDD) y documentar los prompts en este diario usando GitHub Copilot
+con el modelo GPT-5.2-Codex (xhigh).
+
+### Modelo utilizado
+
+- Herramienta: GitHub Copilot.
+- Modelo: GPT-5.2-Codex (xhigh).
+- Uso: generacion de especificacion SDD, implementacion del portal web y endpoints de soporte.
+
+### Interpretacion tecnica
+
+Se interpreta que el portal debe cubrir administracion basica de pacientes, la carga de
+radiografias y la consulta de inferencias del modelo, incluyendo advertencias de soporte a
+decision. Se debe mantener trazabilidad SDD mediante una nueva especificacion en `docs/specs/` y
+conservar rutas portables para imagenes cargadas.
+
+### Resultado generado
+
+- Se crea la especificacion SDD para el portal web en `docs/specs/007-portal-web-administracion`.
+- Se genera el checklist de calidad para la nueva especificacion.
+- Se implementa la UI web con HTML, CSS y JS en `src/web`.
+- Se amplian endpoints en `app.py` para administrar pacientes, cargar imagenes y registrar
+  inferencias.
+- Se añade persistencia local en JSON para pacientes e historial de inferencias.
+
+### Decisiones tomadas
+
+- Guardar pacientes e inferencias en JSON bajo `ml/data/processed/web` para un demo reproducible.
+- Almacenar radiografias cargadas en `ml/data/uploads` y registrar solo rutas relativas.
+- Mantener el endpoint JSON existente de inferencia y agregar un endpoint nuevo para upload.
+- Mostrar advertencias clinicas visibles en la portada del portal.
+
+### Casos donde la IA acerto
+
+- Conecto la UI con el modelo existente sin duplicar logica de inferencia.
+- Evito persistir rutas absolutas en los datos del portal.
+- Propuso un dashboard con secciones claras de administracion, inferencia y seguimiento.
+
+### Casos que requieren revision humana
+
+- Ejecutar entrenamiento del modelo si el artefacto no existe en el entorno.
+- Validar el flujo de upload y la politica de retencion de imagenes para la entrega final.
+- Confirmar que los textos del portal cumplen el tono clinico esperado por el profesor.
+
+### Impacto estimado en productividad
+
+La IA acelera la creacion del portal y su documentacion SDD, reduciendo el tiempo de integrar
+interfaz, endpoints y registro de inferencias sin perder trazabilidad.
+
+## Registro 2026-05-12-002
+
+### Prompt recibido
+
+Se solicita usar la estructura existente de API y frontend con rutas separadas, evitando concentrar
+todo en `app.py`, y documentar el cambio de forma profesional en el diario.
+
+### Modelo utilizado
+
+- Herramienta: GitHub Copilot.
+- Modelo: GPT-5.2-Codex.
+- Uso: refactor del entrypoint Flask, modularizacion de rutas y documentacion del ajuste.
+
+### Interpretacion tecnica
+
+Se interpreta que el portal ya cumple el alcance funcional, pero requiere una arquitectura mas
+limpia: rutas web en `src/web/routers`, rutas API en `src/api/routers`, y utilidades compartidas
+para persistencia local y verificacion de servicios, sin cambiar contratos ni comportamiento.
+
+### Resultado generado
+
+- `app.py` queda como factory y registro de blueprints.
+- Se crean routers separados para salud, informacion, pacientes e inferencias.
+- Se crea un router web dedicado para la portada y el portal.
+- Se extrae la persistencia JSON y la gestion de uploads a un modulo de servicios.
+- Se centraliza la comprobacion de NeonDB y MongoDB en un modulo compartido.
+
+### Decisiones tomadas
+
+- Mantener intactas las rutas y payloads existentes del API.
+- Conservar el almacenamiento local en `ml/data/processed/web` para el demo.
+- Mantener referencias relativas para imagenes subidas.
+- Evitar cambios visuales en el portal para reducir riesgos.
+
+### Casos donde la IA acerto
+
+- Redujo el tamaño de `app.py` sin cambiar el comportamiento.
+- Alineo el proyecto con la estructura de carpetas ya definida.
+- Facilito futuras extensiones al separar responsabilidades.
+
+### Casos que requieren revision humana
+
+- Ejecutar un smoke test de los endpoints principales y la portada.
+- Confirmar que el portal web sigue cargando assets y consumiendo el API.
+
+### Impacto estimado en productividad
+
+La refactorizacion mejora la mantenibilidad y reduce el acoplamiento entre rutas web y API, lo que
+facilita el trabajo en equipo y la evolucion futura del portal.

@@ -32,3 +32,5 @@
 ## Notes
 
 - Checklist completed for the portal web spec.
+- Updated after restructuring patient registration so model suspicion is generated from associated radiography inference, not entered manually.
+- Updated after moving radiography upload into the patient form and making NeonDB/PostgreSQL the portal source of truth for patients and inference history.

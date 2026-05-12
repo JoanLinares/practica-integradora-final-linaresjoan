@@ -11,12 +11,9 @@ const elements = {
   patientFormSubmit: document.getElementById("patientFormSubmit"),
   patientFormReset: document.getElementById("patientFormReset"),
   refreshPatients: document.getElementById("refreshPatients"),
-  uploadForm: document.getElementById("uploadForm"),
-  uploadFile: document.getElementById("uploadFile"),
-  uploadPatient: document.getElementById("uploadPatient"),
-  uploadPreview: document.getElementById("uploadPreview"),
-  uploadStatus: document.getElementById("uploadStatus"),
-  uploadReset: document.getElementById("uploadReset"),
+  patientImage: document.getElementById("patientImage"),
+  patientImagePreview: document.getElementById("patientImagePreview"),
+  patientInferenceStatus: document.getElementById("patientInferenceStatus"),
   inferenceResult: document.getElementById("inferenceResult"),
   probabilities: document.getElementById("probabilities"),
   inferenceHistory: document.getElementById("inferenceHistory"),
@@ -78,6 +75,17 @@ function riskTag(risk) {
   return "tag medium";
 }
 
+function formatModelSuspicion(patient) {
+  const suspicion = patient.model_suspicion || patient.last_prediction;
+  if (!suspicion) {
+    return "Pendiente";
+  }
+  if (typeof patient.model_confidence === "number") {
+    return `${suspicion} (${Math.round(patient.model_confidence * 100)}%)`;
+  }
+  return suspicion;
+}
+
 function renderPatients() {
   elements.patientsTableBody.innerHTML = "";
   if (!state.patients.length) {
@@ -93,7 +101,7 @@ function renderPatients() {
       <td>${patient.id}</td>
       <td>${patient.full_name || ""}</td>
       <td>${patient.age ?? "-"}</td>
-      <td>${patient.diagnosis || "-"}</td>
+      <td>${formatModelSuspicion(patient)}</td>
       <td><span class="${riskTag(patient.risk_level)}">${patient.risk_level || "media"}</span></td>
       <td>
         <button class="ghost" data-action="edit" data-id="${patient.id}">Editar</button>
@@ -104,26 +112,16 @@ function renderPatients() {
   });
 }
 
-function renderPatientSelect() {
-  elements.uploadPatient.innerHTML = "<option value=\"\">Sin asociar</option>";
-  state.patients.forEach((patient) => {
-    const option = document.createElement("option");
-    option.value = patient.id;
-    option.textContent = `${patient.full_name || patient.id} (${patient.id})`;
-    elements.uploadPatient.appendChild(option);
-  });
-}
-
 function renderStats() {
   elements.patientsCount.textContent = state.patients.length.toString();
   elements.inferenceCount.textContent = state.inferences.length.toString();
   const lastInference = state.inferences[0];
   elements.lastInference.textContent = lastInference
-    ? `${lastInference.prediction || "Sin etiqueta"} · ${formatDate(lastInference.predicted_at)}`
+    ? `${lastInference.prediction || "Sin etiqueta"} | ${formatDate(lastInference.predicted_at)}`
     : "Sin datos";
-  const lastPatient = state.patients[state.patients.length - 1];
+  const lastPatient = state.patients[0];
   elements.lastPatient.textContent = lastPatient
-    ? `${lastPatient.full_name || lastPatient.id} · ${formatDate(lastPatient.updated_at)}`
+    ? `${lastPatient.full_name || lastPatient.id} | ${formatDate(lastPatient.updated_at)}`
     : "Sin datos";
 }
 
@@ -141,7 +139,7 @@ function renderHistory() {
     const item = document.createElement("li");
     item.className = "history-item";
     item.innerHTML = `
-      <div class="history-title">${record.prediction || "Sin etiqueta"} · ${record.patient_id || "Paciente no asociado"}</div>
+      <div class="history-title">${record.prediction || "Sin etiqueta"} | ${record.patient_id || "Paciente no asociado"}</div>
       <div class="history-meta">${formatDate(record.predicted_at)} | ${record.image_ref || "Sin imagen"}</div>
     `;
     elements.inferenceHistory.appendChild(item);
@@ -191,6 +189,7 @@ function renderResult(inference) {
   const probabilities = document.createElement("div");
   probabilities.id = "probabilities";
   probabilities.className = "probabilities";
+  elements.probabilities = probabilities;
   elements.inferenceResult.appendChild(title);
   elements.inferenceResult.appendChild(heading);
   elements.inferenceResult.appendChild(meta);
@@ -202,7 +201,6 @@ async function loadPatients() {
   const payload = await fetchJson(`${API_BASE}/patients`);
   state.patients = payload.patients || [];
   renderPatients();
-  renderPatientSelect();
   renderStats();
 }
 
@@ -231,20 +229,24 @@ function resetPatientForm() {
   elements.patientForm.reset();
   elements.patientForm.dataset.editId = "";
   elements.patientFormTitle.textContent = "Registrar paciente";
-  elements.patientFormSubmit.textContent = "Guardar";
+  elements.patientFormSubmit.textContent = "Guardar paciente";
+  elements.patientImagePreview.querySelector("img").style.display = "none";
+  elements.patientInferenceStatus.textContent =
+    "Puedes guardar el paciente sin imagen o adjuntar una radiografia para inferencia.";
 }
 
 function fillPatientForm(patient) {
   elements.patientForm.full_name.value = patient.full_name || "";
   elements.patientForm.age.value = patient.age ?? "";
   elements.patientForm.sex.value = patient.sex || "";
-  elements.patientForm.diagnosis.value = patient.diagnosis || "";
   elements.patientForm.conditions.value = (patient.conditions || []).join(", ");
   elements.patientForm.risk_level.value = patient.risk_level || "media";
   elements.patientForm.notes.value = patient.notes || "";
   elements.patientForm.dataset.editId = patient.id;
   elements.patientFormTitle.textContent = `Editar paciente ${patient.id}`;
-  elements.patientFormSubmit.textContent = "Actualizar";
+  elements.patientFormSubmit.textContent = "Actualizar paciente";
+  elements.patientInferenceStatus.textContent =
+    "Adjunta una nueva radiografia si quieres actualizar la sospecha IA.";
 }
 
 async function handlePatientSubmit(event) {
@@ -253,21 +255,48 @@ async function handlePatientSubmit(event) {
     full_name: elements.patientForm.full_name.value,
     age: elements.patientForm.age.value,
     sex: elements.patientForm.sex.value,
-    diagnosis: elements.patientForm.diagnosis.value,
     conditions: elements.patientForm.conditions.value,
     risk_level: elements.patientForm.risk_level.value,
     notes: elements.patientForm.notes.value,
   };
   const editId = elements.patientForm.dataset.editId;
-  if (editId) {
-    await fetchJson(`${API_BASE}/patients/${editId}`, { method: "PUT", body: payload });
-    showToast("Paciente actualizado");
-  } else {
-    await fetchJson(`${API_BASE}/patients`, { method: "POST", body: payload });
-    showToast("Paciente registrado");
+  const imageFile = elements.patientImage.files[0];
+
+  try {
+    elements.patientInferenceStatus.textContent = "Guardando paciente...";
+    const patientResponse = editId
+      ? await fetchJson(`${API_BASE}/patients/${editId}`, { method: "PUT", body: payload })
+      : await fetchJson(`${API_BASE}/patients`, { method: "POST", body: payload });
+    const patient = patientResponse.patient;
+
+    if (imageFile) {
+      elements.patientInferenceStatus.textContent = "Ejecutando inferencia...";
+      const inferencePayload = await submitPatientRadiography(patient.id, imageFile, payload.notes);
+      renderResult(inferencePayload.inference);
+      await loadInferences();
+      elements.patientInferenceStatus.textContent = "Paciente guardado e inferencia registrada.";
+      showToast("Paciente guardado con resultado IA");
+    } else {
+      elements.patientInferenceStatus.textContent = "Paciente guardado.";
+      showToast(editId ? "Paciente actualizado" : "Paciente registrado");
+    }
+
+    resetPatientForm();
+    await loadPatients();
+  } catch (error) {
+    elements.patientInferenceStatus.textContent = `Error: ${error.message}`;
   }
-  resetPatientForm();
-  await loadPatients();
+}
+
+async function submitPatientRadiography(patientId, imageFile, notes) {
+  const formData = new FormData();
+  formData.append("image", imageFile);
+  formData.append("patient_id", patientId);
+  formData.append("notes", notes || "");
+  return fetchJson(`${API_BASE}/predict/radiography/upload`, {
+    method: "POST",
+    body: formData,
+  });
 }
 
 async function handlePatientAction(event) {
@@ -294,47 +323,21 @@ async function handlePatientAction(event) {
   }
 }
 
-function resetUploadForm() {
-  elements.uploadForm.reset();
-  elements.uploadPreview.querySelector("img").style.display = "none";
-  elements.uploadStatus.textContent = "Formato permitido: JPG o PNG.";
-}
-
-async function handleUploadSubmit(event) {
-  event.preventDefault();
-  const file = elements.uploadFile.files[0];
-  if (!file) {
-    elements.uploadStatus.textContent = "Selecciona una imagen para continuar.";
-    return;
-  }
-  const formData = new FormData(elements.uploadForm);
-  try {
-    elements.uploadStatus.textContent = "Procesando inferencia...";
-    const payload = await fetchJson(`${API_BASE}/predict/radiography/upload`, {
-      method: "POST",
-      body: formData,
-    });
-    renderResult(payload.inference);
-    await loadInferences();
-    await loadPatients();
-    elements.uploadStatus.textContent = "Inferencia completada.";
-    showToast("Resultado disponible");
-  } catch (error) {
-    elements.uploadStatus.textContent = `Error: ${error.message}`;
-  }
-}
-
 function handlePreviewChange() {
-  const file = elements.uploadFile.files[0];
-  const previewImage = elements.uploadPreview.querySelector("img");
+  const file = elements.patientImage.files[0];
+  const previewImage = elements.patientImagePreview.querySelector("img");
   if (!file) {
     previewImage.style.display = "none";
+    elements.patientInferenceStatus.textContent =
+      "Puedes guardar el paciente sin imagen o adjuntar una radiografia para inferencia.";
     return;
   }
   const reader = new FileReader();
   reader.onload = (event) => {
     previewImage.src = event.target.result;
     previewImage.style.display = "block";
+    elements.patientInferenceStatus.textContent =
+      "La radiografia se analizara al guardar el paciente.";
   };
   reader.readAsDataURL(file);
 }
@@ -361,9 +364,7 @@ async function init() {
   elements.patientsTableBody.addEventListener("click", handlePatientAction);
   elements.refreshPatients.addEventListener("click", loadPatients);
   elements.refreshInferences.addEventListener("click", loadInferences);
-  elements.uploadForm.addEventListener("submit", handleUploadSubmit);
-  elements.uploadReset.addEventListener("click", resetUploadForm);
-  elements.uploadFile.addEventListener("change", handlePreviewChange);
+  elements.patientImage.addEventListener("change", handlePreviewChange);
 
   await Promise.all([loadPatients(), loadInferences(), loadHealth()]);
 }

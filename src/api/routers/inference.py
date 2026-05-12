@@ -5,18 +5,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from flask import Blueprint, jsonify, request
+from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.utils import secure_filename
 
 from ml.models.radiography_classifier import DEFAULT_MODEL_PATH, resolve_project_path
+from src.api.routers.portal_db import resolve_portal_engine
+from src.services.portal_repository import get_patient, list_inferences, save_inference_record
 from src.services.portal_storage import (
     UPLOAD_DIR,
     create_inference_record,
     ensure_dir,
     is_allowed_image,
-    load_inferences,
-    load_patients,
-    save_inferences,
-    save_patients,
 )
 from src.services.radiography_inference_service import predict_radiography_from_file
 
@@ -27,14 +26,21 @@ inference_bp = Blueprint("inference", __name__)
 @inference_bp.get("/api/v1/inference")
 def api_inference_history():
     limit = request.args.get("limit")
-    records = load_inferences()
+    engine, error_response = resolve_portal_engine()
+    if error_response:
+        return error_response
+
+    limit_value = None
     if limit:
         try:
             limit_value = max(int(limit), 1)
-            records = records[:limit_value]
         except ValueError:
             pass
-    return jsonify({"inferences": records})
+    try:
+        records = list_inferences(engine, limit=limit_value)
+        return jsonify({"inferences": records})
+    except SQLAlchemyError as exc:
+        return _database_error(exc)
 
 
 @inference_bp.post("/api/v1/predict/radiography")
@@ -91,15 +97,26 @@ def predict_radiography_upload():
     safe_name = secure_filename(image_file.filename)
     if not safe_name:
         return jsonify({"status": "error", "message": "invalid image filename"}), 400
+
+    model_path = request.form.get("model_path", str(DEFAULT_MODEL_PATH))
+    patient_id = request.form.get("patient_id") or None
+    notes = request.form.get("notes", "").strip()
+
+    engine, error_response = resolve_portal_engine()
+    if error_response:
+        return error_response
+
+    try:
+        if patient_id and get_patient(engine, patient_id) is None:
+            return jsonify({"status": "error", "message": "patient not found"}), 404
+    except SQLAlchemyError as exc:
+        return _database_error(exc)
+
     unique_name = f"{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:8]}-{safe_name}"
     destination = UPLOAD_DIR / unique_name
     ensure_dir(UPLOAD_DIR)
     image_file.save(destination)
-
     relative_ref = (Path("ml") / "data" / "uploads" / unique_name).as_posix()
-    model_path = request.form.get("model_path", str(DEFAULT_MODEL_PATH))
-    patient_id = request.form.get("patient_id") or None
-    notes = request.form.get("notes", "").strip()
 
     try:
         prediction = predict_radiography_from_file(destination, model_path=model_path)
@@ -121,20 +138,10 @@ def predict_radiography_upload():
         "probabilities": prediction.get("probabilities", {}),
     }
     record = create_inference_record(relative_ref, patient_id, inference_summary, notes)
-
-    inferences = load_inferences()
-    inferences.insert(0, record)
-    save_inferences(inferences[:500])
-
-    if patient_id:
-        patients = load_patients()
-        for patient in patients:
-            if patient.get("id") == patient_id:
-                patient["last_inference_at"] = record["predicted_at"]
-                patient["last_prediction"] = record["prediction"]
-                patient["updated_at"] = datetime.now(timezone.utc).isoformat()
-                break
-        save_patients(patients)
+    try:
+        save_inference_record(engine, record)
+    except SQLAlchemyError as exc:
+        return _database_error(exc)
 
     return jsonify(
         {
@@ -147,4 +154,17 @@ def predict_radiography_upload():
             "inference": inference_summary,
             "record": record,
         }
+    )
+
+
+def _database_error(exc: SQLAlchemyError):
+    return (
+        jsonify(
+            {
+                "status": "error",
+                "message": "NeonDB operation failed",
+                "detail": exc.__class__.__name__,
+            }
+        ),
+        503,
     )

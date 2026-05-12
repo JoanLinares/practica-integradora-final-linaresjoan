@@ -465,3 +465,64 @@ para persistencia local y verificacion de servicios, sin cambiar contratos ni co
 
 La refactorizacion mejora la mantenibilidad y reduce el acoplamiento entre rutas web y API, lo que
 facilita el trabajo en equipo y la evolucion futura del portal.
+
+## Registro 2026-05-12-003
+
+### Prompt recibido
+
+El equipo solicita reestructurar el portal: quitar la seccion independiente de subida de imagenes,
+integrar la radiografia en el formulario de registro/edicion de paciente, eliminar pacientes
+hardcodeados, persistir pacientes en NeonDB, documentar el cambio en SDD/Spec Kit y aclarar que el
+historial corresponde a las inferencias ejecutadas por el modelo.
+
+### Modelo utilizado
+
+- Herramienta: Codex.
+- Modelo: GPT-5.
+- Uso: reestructuracion funcional del portal, persistencia NeonDB y actualizacion SDD.
+
+### Interpretacion tecnica
+
+Se interpreta que NeonDB debe ser el origen de verdad del portal para pacientes e historial de
+inferencias. El alta de paciente no debe pedir diagnostico ni sospecha IA; la sospecha se actualiza
+solo si se adjunta una radiografia y el modelo produce una prediccion. El historial se mantiene como
+registro auditable de ejecuciones del modelo con paciente, imagen relativa, prediccion, confianza,
+probabilidades y fecha.
+
+### Resultado generado
+
+- Se actualiza la especificacion `docs/specs/007-portal-web-administracion/spec.md`.
+- Se anaden `plan.md` y `tasks.md` en la carpeta SDD de la feature.
+- Se crea persistencia transaccional del portal en NeonDB bajo el esquema `portal`.
+- Se anade una migracion Alembic para `portal.patients` y `portal.inferences`.
+- Se cambian los endpoints de pacientes para usar NeonDB en lugar de JSON local.
+- Se mueve la carga de radiografia al formulario de paciente y se elimina la seccion independiente
+  de inferencia del portal.
+
+### Decisiones tomadas
+
+- Mantener referencias de imagen relativas bajo `ml/data/uploads`.
+- Crear tablas del portal separadas del esquema dimensional `warehouse` para no mezclar operacion
+  web transaccional con analitica del pipeline.
+- Conservar el endpoint de upload para la API, pero consumirlo desde el formulario de paciente.
+- Devolver error claro si NeonDB no esta configurada, porque los pacientes ya no deben depender de
+  almacenamiento local de demostracion.
+
+### Casos donde la IA acerto
+
+- Identifico que el contador de pacientes provenia de datos semilla y elimino esa inicializacion.
+- Unifico el flujo de paciente e inferencia para que la sospecha IA salga del modelo.
+- Hizo explicito el significado del historial como auditoria de inferencias.
+
+### Casos que requieren revision humana
+
+- Ejecutar `python -m alembic -c src/database/neondb/alembic.ini upgrade head` con credenciales
+  reales si se quiere gestionar el esquema solo por migraciones.
+- Probar el flujo completo con una radiografia valida y NeonDB accesible desde el entorno.
+- Confirmar la politica final de retencion de imagenes cargadas.
+
+### Impacto estimado en productividad
+
+La reestructuracion reduce datos ficticios en la demo, mejora la trazabilidad clinica y acerca el
+portal al flujo esperado: registrar paciente, adjuntar radiografia, ejecutar modelo y consultar el
+historial de inferencias desde una fuente persistente.

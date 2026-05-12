@@ -18,8 +18,7 @@
         </div>
         <nav class="site-nav">
           <a href="#admin">Administracion</a>
-          <a href="#inference">Inferencia</a>
-          <a href="#insights">Seguimiento</a>
+          <a href="#insights">Historial</a>
         </nav>
       </header>
 
@@ -33,15 +32,15 @@
               el diagnostico medico final.
             </p>
             <div class="hero-actions">
-              <button class="primary" data-scroll="#inference">Nueva inferencia</button>
-              <button class="ghost" data-scroll="#admin">Gestionar pacientes</button>
+              <button class="primary" data-scroll="#admin">Registrar paciente</button>
+              <button class="ghost" data-scroll="#insights">Ver historial</button>
             </div>
           </div>
           <div class="hero-panels">
             <div class="stat-card">
-              <p class="stat-label">Pacientes activos</p>
+              <p class="stat-label">Pacientes registrados</p>
               <h2 id="patientsCount">0</h2>
-              <p class="stat-meta">Registro administrado por el equipo clinico</p>
+              <p class="stat-meta">Altas reales del equipo clinico</p>
             </div>
             <div class="stat-card">
               <p class="stat-label">Inferencias recientes</p>
@@ -71,7 +70,7 @@
           <div class="panel-header">
             <div>
               <h2>Administracion de pacientes</h2>
-              <p>Registra usuarios, condiciones y riesgos clinicos de manera segura.</p>
+              <p>Registra pacientes y adjunta una radiografia cuando quieras lanzar el modelo.</p>
             </div>
             <div class="panel-actions">
               <button class="ghost" id="refreshPatients">Actualizar lista</button>
@@ -87,7 +86,7 @@
                       <th>ID</th>
                       <th>Nombre</th>
                       <th>Edad</th>
-                      <th>Diagnostico</th>
+                      <th>Sospecha IA</th>
                       <th>Riesgo</th>
                       <th>Acciones</th>
                     </tr>
@@ -98,7 +97,7 @@
             </div>
             <div class="panel-block form-block">
               <h3 id="patientFormTitle">Registrar paciente</h3>
-              <form id="patientForm">
+              <form id="patientForm" enctype="multipart/form-data">
                 <div class="form-row">
                   <label>
                     Nombre completo
@@ -122,12 +121,6 @@
                 </div>
                 <div class="form-row">
                   <label>
-                    Diagnostico o sospecha
-                    <input type="text" name="diagnosis" placeholder="Ej: Neumonia, COVID19" />
-                  </label>
-                </div>
-                <div class="form-row">
-                  <label>
                     Condiciones clinicas
                     <input type="text" name="conditions" placeholder="Ej: hipertension, asma" />
                   </label>
@@ -146,63 +139,27 @@
                     <input type="text" name="notes" placeholder="Notas clinicas" />
                   </label>
                 </div>
+                <div class="form-row">
+                  <label>
+                    Radiografia de torax
+                    <input type="file" id="patientImage" name="image" accept=".png,.jpg,.jpeg" />
+                  </label>
+                </div>
+                <div class="upload-preview" id="patientImagePreview">
+                  <p>Vista previa de imagen</p>
+                  <img alt="preview" />
+                </div>
+                <p class="form-meta" id="patientInferenceStatus">Puedes guardar el paciente sin imagen o adjuntar una radiografia para inferencia.</p>
                 <div class="form-actions">
-                  <button type="submit" class="primary" id="patientFormSubmit">Guardar</button>
+                  <button type="submit" class="primary" id="patientFormSubmit">Guardar paciente</button>
                   <button type="button" class="ghost" id="patientFormReset">Cancelar</button>
                 </div>
               </form>
-            </div>
-          </div>
-        </section>
-
-        <section id="inference" class="panel reveal" style="--delay: 0.2s">
-          <div class="panel-header">
-            <div>
-              <h2>Inferencia de radiografias</h2>
-              <p>Carga una imagen y consulta la clasificacion del modelo entrenado.</p>
-            </div>
-          </div>
-          <div class="panel-grid">
-            <div class="panel-block">
-              <h3>Nueva inferencia</h3>
-              <form id="uploadForm" enctype="multipart/form-data">
-                <div class="form-row">
-                  <label>
-                    Archivo de radiografia
-                    <input type="file" id="uploadFile" name="image" accept=".png,.jpg,.jpeg" required />
-                  </label>
-                </div>
-                <div class="form-row">
-                  <label>
-                    Asociar paciente
-                    <select id="uploadPatient" name="patient_id">
-                      <option value="">Sin asociar</option>
-                    </select>
-                  </label>
-                </div>
-                <div class="form-row">
-                  <label>
-                    Notas de contexto
-                    <textarea name="notes" rows="3" placeholder="Ej: paciente con sintomas respiratorios"></textarea>
-                  </label>
-                </div>
-                <div class="form-actions">
-                  <button type="submit" class="primary">Ejecutar inferencia</button>
-                  <button type="button" class="ghost" id="uploadReset">Limpiar</button>
-                </div>
-              </form>
-              <div class="upload-preview" id="uploadPreview">
-                <p>Vista previa de imagen</p>
-                <img alt="preview" />
-              </div>
-              <p class="form-meta" id="uploadStatus">Formato permitido: JPG o PNG.</p>
-            </div>
-            <div class="panel-block">
               <h3>Resultado del modelo</h3>
               <div class="result-card" id="inferenceResult">
                 <p class="result-label">Esperando nueva inferencia</p>
                 <h4>Sin resultados</h4>
-                <p class="result-meta">Sube una imagen para generar el analisis.</p>
+                <p class="result-meta">Adjunta una radiografia al paciente para generar el analisis.</p>
                 <div class="probabilities" id="probabilities"></div>
               </div>
             </div>
@@ -212,8 +169,8 @@
         <section id="insights" class="panel reveal" style="--delay: 0.25s">
           <div class="panel-header">
             <div>
-              <h2>Seguimiento e historial</h2>
-              <p>Consulta el historico reciente y la fecha del ultimo analisis.</p>
+              <h2>Historial de inferencias</h2>
+              <p>Consulta los analisis recientes del modelo y la fecha del ultimo resultado.</p>
             </div>
             <div class="panel-actions">
               <button class="ghost" id="refreshInferences">Actualizar historial</button>

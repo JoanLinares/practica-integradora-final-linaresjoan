@@ -64,6 +64,16 @@ Content-Type: application/json
 }
 ```
 
+## Especificaciones SDD
+
+- [docs/specs/sdd_overview.md](docs/specs/sdd_overview.md)
+- [docs/specs/data_pipeline_sdd.md](docs/specs/data_pipeline_sdd.md)
+- [docs/specs/ai_model_sdd.md](docs/specs/ai_model_sdd.md)
+- [docs/specs/api_inference_sdd.md](docs/specs/api_inference_sdd.md)
+- [docs/specs/persistence_sdd.md](docs/specs/persistence_sdd.md)
+- [docs/specs/infra_orchestration_sdd.md](docs/specs/infra_orchestration_sdd.md)
+- [docs/specs/system_sdd.md](docs/specs/system_sdd.md)
+
 ## Bases de datos
 
 - NeonDB/PostgreSQL: guarda tablas estructuradas del manifest, calidad y resumen.

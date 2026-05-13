@@ -43,15 +43,43 @@ El pipeline genera artefactos en `ml/data/processed`:
 
 ## Modelo de IA
 
-El proyecto incluye un modelo supervisado para clasificar radiografias de torax en `NORMAL`,
-`PNEUMONIA` y `COVID19`. El entrenamiento se ejecuta con:
+El proyecto incluye modelos supervisados para clasificar radiografias de torax en `NORMAL`,
+`PNEUMONIA` y `COVID19`. El entrenamiento integrado en la pipeline se ejecuta con:
 
 ```powershell
-.\.venv\Scripts\python.exe -m ml.models.train_radiography_model
+.\.venv\Scripts\python.exe -m src.pipeline.run_pipeline --train-models
 ```
 
-El modelo se guarda en `ml/model_artifacts/radiography_classifier` junto con metricas, matriz de
-confusion y ficha tecnica. La justificacion esta documentada en `docs/specs/ai_model_sdd.md`.
+Esto entrena:
+
+- MLP neuronal: capas densas con `ReLU`, `Adam` y parada temprana interna.
+- CNN con TensorFlow/Keras: `Conv2D`, `MaxPooling2D`, `Dropout`, `Dense`, `softmax`,
+  `Adam`, `sparse_categorical_crossentropy` y hasta 30 epochs con `EarlyStopping`.
+
+Tambien se puede entrenar cada modelo por separado:
+
+```powershell
+.\.venv\Scripts\python.exe -m src.pipeline.run_pipeline --train-mlp
+.\.venv\Scripts\python.exe -m src.pipeline.run_pipeline --train-cnn --epochs 30
+```
+
+Si se quiere regenerar el baseline lineal anterior:
+
+```powershell
+.\.venv\Scripts\python.exe -m ml.models.train_radiography_model --model-kind baseline
+```
+
+La API prioriza `ml/model_artifacts/radiography_classifier_cnn/radiography_classifier.h5` si existe;
+si no, cae a `ml/model_artifacts/radiography_classifier_mlp/radiography_classifier.pkl` y despues al
+artefacto baseline. Tambien se puede fijar un modelo concreto con `RADIOGRAPHY_MODEL_PATH`.
+
+Cada modelo guarda metricas, matriz de confusion y ficha tecnica en su carpeta de
+`ml/model_artifacts`. La justificacion esta documentada en
+`docs/specs/003-modelo-ia-radiografias/spec.md` y en el notebook de accuracy neuronal.
+
+El DAG de Airflow ejecuta tambien el reentrenamiento MLP y CNN tras completar la fase de analisis del
+pipeline, escribiendo los modelos actualizados en `radiography_classifier_mlp` y
+`radiography_classifier_cnn`.
 
 Ejemplo de inferencia desde la API:
 
@@ -81,6 +109,14 @@ Content-Type: application/json
 
 Las conexiones se configuran en `.env` usando las variables de `.env.example`.
 
+## Docker Compose
+
+El `docker-compose.yml` reutiliza una unica imagen hospitalaria para los servicios de Airflow:
+`hospital-support-airflow:latest`. Aunque existan `airflow-init`, `airflow-webserver` y
+`airflow-scheduler`, los tres apuntan a la misma imagen para evitar crear tres imagenes distintas.
+El servicio web de la aplicacion esta en el perfil `app` y usa su propia imagen solo si se arranca
+ese perfil.
+
 ## Notebooks
 
 Los notebooks del flujo estan en `ml/notebooks`:
@@ -89,9 +125,10 @@ Los notebooks del flujo estan en `ml/notebooks`:
 - `02_limpieza_calidad.ipynb`
 - `03_transformacion.ipynb`
 - `04_analisis.ipynb`
+- `05_modelo_red_neuronal_accuracy.ipynb`
 
 Dependencias opcionales para abrirlos en Jupyter:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install ".[notebooks]"
+uv sync --extra notebooks
 ```

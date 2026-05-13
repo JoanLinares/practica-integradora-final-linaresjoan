@@ -12,3 +12,5 @@
 - [x] Quitar la seccion independiente de subida de imagenes y mover el input al formulario de paciente.
 - [x] Documentar el prompt y las decisiones en el diario de desarrollo asistido por IA.
 - [x] Ejecutar verificaciones de sintaxis y smoke tests posibles en local.
+- [x] Incorporar el contexto clinico del formulario en la prioridad de soporte de cada inferencia.
+- [x] Mostrar en el portal la prioridad ajustada y los factores del formulario sin reemplazar la clase de imagen.

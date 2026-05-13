@@ -29,7 +29,7 @@ Como personal clinico, quiero registrar y actualizar pacientes con sus datos adm
 
 ### User Story 2 - Ejecutar inferencia con una radiografia (Priority: P1)
 
-Como operador clinico, quiero que la radiografia del paciente se analice con el modelo (NORMAL, PNEUMONIA, COVID19), para apoyar el triaje sin reemplazar el diagnostico medico.
+Como operador clinico, quiero que la radiografia del paciente se analice con el modelo (NORMAL, PNEUMONIA, COVID19) y que los datos del formulario modulen la prioridad de revision, para apoyar el triaje sin reemplazar el diagnostico medico.
 
 **Why this priority**: La inferencia es el valor principal del sistema y habilita el flujo de soporte clinico.
 
@@ -38,8 +38,9 @@ Como operador clinico, quiero que la radiografia del paciente se analice con el 
 **Acceptance Scenarios**:
 
 1. **Given** una imagen valida en el formulario de paciente, **When** se guarda el formulario, **Then** el sistema devuelve una clasificacion y sus probabilidades.
-2. **Given** una imagen asociada a un paciente, **When** se ejecuta la inferencia, **Then** el historial registra el resultado con referencia al paciente y el paciente queda actualizado con la sospecha detectada por el modelo.
+2. **Given** una imagen asociada a un paciente, **When** se ejecuta la inferencia, **Then** el historial registra el resultado con referencia al paciente y el paciente queda actualizado con la sospecha detectada por el modelo y la prioridad clinica de soporte.
 3. **Given** una imagen invalida o ausente, **When** se ejecuta la inferencia, **Then** el sistema devuelve un error claro y no procesa la solicitud.
+4. **Given** un paciente con edad, riesgo o condiciones relevantes, **When** se ejecuta la inferencia, **Then** el portal muestra factores del formulario que influyen en la prioridad, sin cambiar de forma opaca la clase de imagen.
 
 ---
 
@@ -64,6 +65,7 @@ Como responsable operativo, quiero revisar el estado del sistema y el historial 
 - Que ocurre si NeonDB no esta configurada o no responde?
 - Como se evita guardar pacientes de demostracion o hardcodeados?
 - Que ocurre si hay conflictos al guardar datos de administracion?
+- Como se muestra una radiografia anomala con probabilidades cercanas entre PNEUMONIA y COVID19 sin afirmar un diagnostico final?
 
 ## Requirements *(mandatory)*
 
@@ -74,6 +76,7 @@ Como responsable operativo, quiero revisar el estado del sistema y el historial 
 - **FR-003**: El sistema DEBE aceptar la carga de radiografias desde el formulario de paciente para ejecutar inferencias con el modelo entrenado.
 - **FR-004**: El sistema DEBE devolver una clasificacion entre NORMAL, PNEUMONIA y COVID19 con probabilidades asociadas.
 - **FR-005**: El sistema DEBE registrar un historial de inferencias con referencia al paciente cuando aplique y actualizar la sospecha IA del paciente con la clasificacion detectada por el modelo.
+- **FR-005a**: El sistema DEBE registrar la prioridad clinica de soporte derivada de la combinacion entre prediccion de imagen y datos del formulario.
 - **FR-006**: El portal DEBE mostrar el estado de salud del servicio y sus dependencias criticas.
 - **FR-007**: El portal DEBE incluir advertencias claras de soporte a decision y limitaciones clinicas.
 - **FR-008**: El sistema DEBE manejar errores de carga y validacion con mensajes accionables.
@@ -82,7 +85,7 @@ Como responsable operativo, quiero revisar el estado del sistema y el historial 
 ### Key Entities *(include if feature involves data)*
 
 - **Paciente**: Persona registrada con informacion administrativa, condiciones, riesgo clinico y sospecha IA derivada de la ultima inferencia asociada.
-- **Inferencia**: Resultado de la prediccion con clase, probabilidades y metadatos.
+- **Inferencia**: Resultado de la prediccion con clase, probabilidades, prioridad clinica de soporte y metadatos.
 - **Imagen**: Archivo de radiografia cargado para analisis.
 - **Estado del sistema**: Indicadores de disponibilidad de dependencias criticas.
 

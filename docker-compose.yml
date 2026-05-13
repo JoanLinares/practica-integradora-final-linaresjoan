@@ -1,6 +1,7 @@
 name: hospital-intelligent-support
 
 x-airflow-common: &airflow-common
+  image: hospital-support-airflow:latest
   build:
     context: .
     dockerfile: Dockerfile
@@ -37,6 +38,7 @@ x-airflow-common: &airflow-common
 
 services:
   app:
+    image: hospital-support-app:latest
     profiles:
       - app
     build:

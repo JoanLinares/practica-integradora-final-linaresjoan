@@ -29,6 +29,8 @@ def _ensure_portal_schema(connection: Connection) -> None:
                 notes TEXT NOT NULL DEFAULT '',
                 model_suspicion TEXT,
                 model_confidence DOUBLE PRECISION,
+                clinical_priority TEXT,
+                clinical_summary TEXT,
                 last_inference_at TIMESTAMPTZ,
                 last_prediction TEXT,
                 created_at TIMESTAMPTZ NOT NULL,
@@ -47,12 +49,29 @@ def _ensure_portal_schema(connection: Connection) -> None:
                 prediction TEXT,
                 confidence DOUBLE PRECISION,
                 probabilities JSONB NOT NULL DEFAULT '{}'::jsonb,
+                clinical_priority TEXT,
+                clinical_support JSONB NOT NULL DEFAULT '{}'::jsonb,
                 predicted_at TIMESTAMPTZ NOT NULL,
                 notes TEXT NOT NULL DEFAULT '',
                 model_ref TEXT NOT NULL,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT now()
             )
             """
+        )
+    )
+    connection.execute(
+        text("ALTER TABLE portal.patients ADD COLUMN IF NOT EXISTS clinical_priority TEXT")
+    )
+    connection.execute(
+        text("ALTER TABLE portal.patients ADD COLUMN IF NOT EXISTS clinical_summary TEXT")
+    )
+    connection.execute(
+        text("ALTER TABLE portal.inferences ADD COLUMN IF NOT EXISTS clinical_priority TEXT")
+    )
+    connection.execute(
+        text(
+            "ALTER TABLE portal.inferences "
+            "ADD COLUMN IF NOT EXISTS clinical_support JSONB NOT NULL DEFAULT '{}'::jsonb"
         )
     )
     connection.execute(
@@ -76,8 +95,9 @@ def list_patients(engine: Engine) -> list[dict[str, Any]]:
             text(
                 """
                 SELECT id, full_name, age, sex, conditions, risk_level, notes,
-                       model_suspicion, model_confidence, last_inference_at,
-                       last_prediction, created_at, updated_at
+                       model_suspicion, model_confidence, clinical_priority,
+                       clinical_summary, last_inference_at, last_prediction,
+                       created_at, updated_at
                 FROM portal.patients
                 ORDER BY updated_at DESC, created_at DESC
                 """
@@ -93,8 +113,9 @@ def get_patient(engine: Engine, patient_id: str) -> dict[str, Any] | None:
             text(
                 """
                 SELECT id, full_name, age, sex, conditions, risk_level, notes,
-                       model_suspicion, model_confidence, last_inference_at,
-                       last_prediction, created_at, updated_at
+                       model_suspicion, model_confidence, clinical_priority,
+                       clinical_summary, last_inference_at, last_prediction,
+                       created_at, updated_at
                 FROM portal.patients
                 WHERE id = :id
                 """
@@ -113,13 +134,15 @@ def create_patient(engine: Engine, payload: dict[str, Any]) -> dict[str, Any]:
                 """
                 INSERT INTO portal.patients (
                     id, full_name, age, sex, conditions, risk_level, notes,
-                    model_suspicion, model_confidence, last_inference_at,
-                    last_prediction, created_at, updated_at
+                    model_suspicion, model_confidence, clinical_priority,
+                    clinical_summary, last_inference_at, last_prediction,
+                    created_at, updated_at
                 )
                 VALUES (
                     :id, :full_name, :age, :sex, CAST(:conditions AS jsonb),
                     :risk_level, :notes, :model_suspicion, :model_confidence,
-                    :last_inference_at, :last_prediction, :created_at, :updated_at
+                    :clinical_priority, :clinical_summary, :last_inference_at,
+                    :last_prediction, :created_at, :updated_at
                 )
                 """
             ),
@@ -128,7 +151,11 @@ def create_patient(engine: Engine, payload: dict[str, Any]) -> dict[str, Any]:
     return get_patient(engine, patient["id"]) or _dict_to_patient(patient)
 
 
-def update_patient(engine: Engine, patient_id: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+def update_patient(
+    engine: Engine,
+    patient_id: str,
+    payload: dict[str, Any],
+) -> dict[str, Any] | None:
     ensure_portal_schema(engine)
     values = _patient_update_values(payload)
     values["id"] = patient_id
@@ -147,7 +174,8 @@ def update_patient(engine: Engine, patient_id: str, payload: dict[str, Any]) -> 
                 WHERE id = :id
                 RETURNING id, full_name, age, sex, conditions, risk_level, notes,
                           model_suspicion, model_confidence, last_inference_at,
-                          last_prediction, created_at, updated_at
+                          clinical_priority, clinical_summary, last_prediction,
+                          created_at, updated_at
                 """
             ),
             values,
@@ -169,7 +197,7 @@ def list_inferences(engine: Engine, limit: int | None = None) -> list[dict[str, 
     ensure_portal_schema(engine)
     query = """
         SELECT id, patient_id, image_ref, prediction, confidence, probabilities,
-               predicted_at, notes, model_ref, created_at
+               clinical_priority, clinical_support, predicted_at, notes, model_ref, created_at
         FROM portal.inferences
         ORDER BY predicted_at DESC, created_at DESC
     """
@@ -191,17 +219,23 @@ def save_inference_record(engine: Engine, record: dict[str, Any]) -> dict[str, A
                 """
                 INSERT INTO portal.inferences (
                     id, patient_id, image_ref, prediction, confidence,
-                    probabilities, predicted_at, notes, model_ref
+                    probabilities, clinical_priority, clinical_support,
+                    predicted_at, notes, model_ref
                 )
                 VALUES (
                     :id, :patient_id, :image_ref, :prediction, :confidence,
-                    CAST(:probabilities AS jsonb), :predicted_at, :notes, :model_ref
+                    CAST(:probabilities AS jsonb), :clinical_priority,
+                    CAST(:clinical_support AS jsonb), :predicted_at, :notes, :model_ref
                 )
                 """
             ),
             {
                 **record,
                 "probabilities": json.dumps(record.get("probabilities", {}), ensure_ascii=True),
+                "clinical_support": json.dumps(
+                    record.get("clinical_support", {}),
+                    ensure_ascii=True,
+                ),
             },
         )
 
@@ -213,6 +247,8 @@ def save_inference_record(engine: Engine, record: dict[str, Any]) -> dict[str, A
                     UPDATE portal.patients
                     SET model_suspicion = :prediction,
                         model_confidence = :confidence,
+                        clinical_priority = :clinical_priority,
+                        clinical_summary = :clinical_summary,
                         last_prediction = :prediction,
                         last_inference_at = :predicted_at,
                         updated_at = :predicted_at
@@ -223,6 +259,12 @@ def save_inference_record(engine: Engine, record: dict[str, Any]) -> dict[str, A
                     "patient_id": patient_id,
                     "prediction": record.get("prediction"),
                     "confidence": record.get("confidence"),
+                    "clinical_priority": record.get("clinical_priority"),
+                    "clinical_summary": (
+                        record.get("clinical_support", {}).get("recommendation")
+                        if isinstance(record.get("clinical_support"), dict)
+                        else None
+                    ),
                     "predicted_at": record.get("predicted_at"),
                 },
             )
@@ -241,6 +283,8 @@ def _new_patient(payload: dict[str, Any]) -> dict[str, Any]:
         "notes": str(payload.get("notes", "")).strip(),
         "model_suspicion": None,
         "model_confidence": None,
+        "clinical_priority": None,
+        "clinical_summary": None,
         "last_inference_at": None,
         "last_prediction": None,
         "created_at": now,
@@ -253,7 +297,10 @@ def _patient_update_values(payload: dict[str, Any]) -> dict[str, Any]:
         "full_name": str(payload.get("full_name", "")).strip(),
         "age": _parse_age(payload.get("age")),
         "sex": str(payload.get("sex", "")).strip(),
-        "conditions": json.dumps(_normalize_conditions(payload.get("conditions")), ensure_ascii=True),
+        "conditions": json.dumps(
+            _normalize_conditions(payload.get("conditions")),
+            ensure_ascii=True,
+        ),
         "risk_level": str(payload.get("risk_level", "media")).strip() or "media",
         "notes": str(payload.get("notes", "")).strip(),
         "updated_at": datetime.now(timezone.utc),
@@ -302,6 +349,8 @@ def _row_to_patient(row: Any) -> dict[str, Any]:
         "notes": row["notes"] or "",
         "model_suspicion": row["model_suspicion"],
         "model_confidence": _float_or_none(row["model_confidence"]),
+        "clinical_priority": row["clinical_priority"],
+        "clinical_summary": row["clinical_summary"],
         "last_inference_at": _iso_or_none(row["last_inference_at"]),
         "last_prediction": row["last_prediction"],
         "created_at": _iso_or_none(row["created_at"]),
@@ -326,6 +375,8 @@ def _row_to_inference(row: Any) -> dict[str, Any]:
         "prediction": row["prediction"],
         "confidence": _float_or_none(row["confidence"]),
         "probabilities": _json_value(row["probabilities"], {}),
+        "clinical_priority": row["clinical_priority"],
+        "clinical_support": _json_value(row["clinical_support"], {}),
         "predicted_at": _iso_or_none(row["predicted_at"]),
         "notes": row["notes"] or "",
         "model_ref": row["model_ref"],

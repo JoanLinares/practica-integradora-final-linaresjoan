@@ -53,27 +53,53 @@ Un responsable de calidad revisa la ficha tecnica y las metricas de la version e
 
 ---
 
+### User Story 4 - Evidencia de redes neuronales y accuracy (Priority: P2)
+
+Un responsable academico revisa un notebook de investigacion del modelo para comprobar que el equipo
+ha evaluado arquitecturas de redes neuronales adecuadas para imagenes, ha medido accuracy y ha
+comparado el comportamiento por clase.
+
+**Why this priority**: El enunciado pide documentar la eleccion del modelo, el tratamiento de datos
+y la integracion con el resto de la infraestructura. En radiografias, una CNN es la arquitectura
+natural a justificar, y el MLP se mantiene como comparativa neuronal ligera y fallback operativo.
+
+**Independent Test**: Puede probarse abriendo el notebook de modelo y verificando que incluye
+carga del dataset, preprocesado, entrenamiento/evaluacion, curvas y matriz de confusion.
+
+**Acceptance Scenarios**:
+
+1. **Given** el dataset de radiografias disponible, **When** se ejecuta el notebook del modelo,
+   **Then** se calcula accuracy de test y se muestran metricas por clase.
+2. **Given** una matriz de confusion, **When** se revisan los errores, **Then** se identifica si el
+   modelo confunde sistematicamente PNEUMONIA y COVID19.
+
+---
+
 ### Edge Cases
 
 - Que ocurre si la radiografia no existe o es inaccesible?
 - Como responde el sistema si el inventario no incluye particiones de entrenamiento y prueba?
 - Que pasa cuando la imagen esta corrupta o en un formato no soportado?
 - Como se reporta un resultado sin probabilidades disponibles?
+- Como se comunica un resultado de imagen cuando el contexto clinico del formulario sugiere mayor
+  prioridad de revision?
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: El sistema MUST permitir entrenar el modelo usando un inventario de radiografias etiquetadas con particiones de entrenamiento y prueba.
+- **FR-001**: El sistema MUST permitir entrenar modelos MLP y CNN usando un inventario de radiografias etiquetadas con particiones de entrenamiento y prueba.
 - **FR-002**: El sistema MUST aceptar unicamente las clases clinicas definidas: NORMAL, PNEUMONIA y COVID19.
 - **FR-003**: El entrenamiento MUST generar artefactos que incluyan el modelo entrenado, metricas globales y por clase, matriz de confusion y ficha tecnica.
+- **FR-003a**: La investigacion del modelo MUST documentar una arquitectura CNN para imagenes y una comparativa MLP, justificando su relacion con el problema.
 - **FR-004**: Cada ejecucion de entrenamiento MUST registrar fecha, volumen de datos y la version del modelo resultante para trazabilidad.
 - **FR-005**: El sistema MUST ofrecer inferencia para una radiografia individual y devolver clase predicha y nivel de confianza; debe incluir probabilidades por clase cuando esten disponibles.
+- **FR-005a**: Cuando exista contexto clinico del formulario, el sistema MUST tratarlo como apoyo para priorizacion e interpretacion, sin sustituir la clase predicha por la imagen.
 - **FR-006**: Los resultados de inferencia MUST incluir un aviso explicito de que el modelo es soporte a decision y no un diagnostico final.
 - **FR-007**: El sistema MUST permitir asociar cada prediccion con la version del modelo que la genero.
 - **FR-008**: El sistema MUST manejar entradas invalidas con mensajes claros sin interrumpir el servicio de soporte.
 - **FR-009**: El entrenamiento MUST preservar el dataset original sin modificar las imagenes fuente.
-- **FR-010**: El sistema MUST permitir comparar versiones del modelo usando el mismo conjunto de metricas basicas.
+- **FR-010**: El sistema MUST permitir comparar versiones y arquitecturas del modelo usando el mismo conjunto de metricas basicas.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -98,4 +124,4 @@ Un responsable de calidad revisa la ficha tecnica y las metricas de la version e
 - Las radiografias son accesibles desde el entorno del sistema hospitalario.
 - El uso del modelo se limita a soporte a decision clinica y no sustituye diagnostico profesional.
 - Las versiones del modelo pasan por una revision de calidad antes de su uso operativo.
-- El entrenamiento se ejecuta bajo demanda por personal autorizado.
+- El entrenamiento se puede ejecutar bajo demanda y tambien de forma automatizada por Airflow tras validar el dataset procesado.

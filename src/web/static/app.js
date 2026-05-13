@@ -75,6 +75,13 @@ function riskTag(risk) {
   return "tag medium";
 }
 
+function formatClinicalPriority(value) {
+  if (!value) {
+    return "Pendiente";
+  }
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
 function formatModelSuspicion(patient) {
   const suspicion = patient.model_suspicion || patient.last_prediction;
   if (!suspicion) {
@@ -90,7 +97,7 @@ function renderPatients() {
   elements.patientsTableBody.innerHTML = "";
   if (!state.patients.length) {
     const row = document.createElement("tr");
-    row.innerHTML = "<td colspan=\"6\">Sin pacientes registrados.</td>";
+    row.innerHTML = "<td colspan=\"7\">Sin pacientes registrados.</td>";
     elements.patientsTableBody.appendChild(row);
     return;
   }
@@ -102,6 +109,7 @@ function renderPatients() {
       <td>${patient.full_name || ""}</td>
       <td>${patient.age ?? "-"}</td>
       <td>${formatModelSuspicion(patient)}</td>
+      <td><span class="${riskTag(patient.clinical_priority)}">${formatClinicalPriority(patient.clinical_priority)}</span></td>
       <td><span class="${riskTag(patient.risk_level)}">${patient.risk_level || "media"}</span></td>
       <td>
         <button class="ghost" data-action="edit" data-id="${patient.id}">Editar</button>
@@ -138,8 +146,11 @@ function renderHistory() {
   state.inferences.slice(0, 6).forEach((record) => {
     const item = document.createElement("li");
     item.className = "history-item";
+    const priority = record.clinical_priority
+      ? ` | Prioridad ${formatClinicalPriority(record.clinical_priority)}`
+      : "";
     item.innerHTML = `
-      <div class="history-title">${record.prediction || "Sin etiqueta"} | ${record.patient_id || "Paciente no asociado"}</div>
+      <div class="history-title">${record.prediction || "Sin etiqueta"} | ${record.patient_id || "Paciente no asociado"}${priority}</div>
       <div class="history-meta">${formatDate(record.predicted_at)} | ${record.image_ref || "Sin imagen"}</div>
     `;
     elements.inferenceHistory.appendChild(item);
@@ -193,8 +204,46 @@ function renderResult(inference) {
   elements.inferenceResult.appendChild(title);
   elements.inferenceResult.appendChild(heading);
   elements.inferenceResult.appendChild(meta);
+  const clinicalSupport = renderClinicalSupport(inference?.clinical_support);
+  if (clinicalSupport) {
+    elements.inferenceResult.appendChild(clinicalSupport);
+  }
   elements.inferenceResult.appendChild(probabilities);
   renderProbabilities(inference?.probabilities || {});
+}
+
+function renderClinicalSupport(support) {
+  if (!support) {
+    return null;
+  }
+  const wrapper = document.createElement("div");
+  wrapper.className = "clinical-support";
+
+  const priority = document.createElement("p");
+  priority.className = "result-meta";
+  priority.textContent = `Prioridad ajustada: ${formatClinicalPriority(support.clinical_priority || "")}`;
+  wrapper.appendChild(priority);
+
+  if (support.recommendation) {
+    const recommendation = document.createElement("p");
+    recommendation.className = "result-meta";
+    recommendation.textContent = support.recommendation;
+    wrapper.appendChild(recommendation);
+  }
+
+  const factors = Array.isArray(support.factors) ? support.factors.slice(0, 4) : [];
+  if (factors.length) {
+    const list = document.createElement("ul");
+    list.className = "support-factors";
+    factors.forEach((factor) => {
+      const item = document.createElement("li");
+      item.textContent = factor;
+      list.appendChild(item);
+    });
+    wrapper.appendChild(list);
+  }
+
+  return wrapper;
 }
 
 async function loadPatients() {
@@ -271,7 +320,7 @@ async function handlePatientSubmit(event) {
 
     if (imageFile) {
       elements.patientInferenceStatus.textContent = "Ejecutando inferencia...";
-      const inferencePayload = await submitPatientRadiography(patient.id, imageFile, payload.notes);
+      const inferencePayload = await submitPatientRadiography(patient.id, imageFile, payload);
       renderResult(inferencePayload.inference);
       await loadInferences();
       elements.patientInferenceStatus.textContent = "Paciente guardado e inferencia registrada.";
@@ -288,11 +337,15 @@ async function handlePatientSubmit(event) {
   }
 }
 
-async function submitPatientRadiography(patientId, imageFile, notes) {
+async function submitPatientRadiography(patientId, imageFile, context) {
   const formData = new FormData();
   formData.append("image", imageFile);
   formData.append("patient_id", patientId);
-  formData.append("notes", notes || "");
+  formData.append("age", context.age || "");
+  formData.append("sex", context.sex || "");
+  formData.append("conditions", context.conditions || "");
+  formData.append("risk_level", context.risk_level || "");
+  formData.append("notes", context.notes || "");
   return fetchJson(`${API_BASE}/predict/radiography/upload`, {
     method: "POST",
     body: formData,

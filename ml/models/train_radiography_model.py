@@ -19,10 +19,11 @@ from sklearn.metrics import (
     confusion_matrix,
     f1_score,
 )
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import StratifiedKFold, cross_validate, train_test_split
 from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
+from sklearn.utils.class_weight import compute_class_weight
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -95,6 +96,78 @@ def _extract_dataset(
         np.asarray(splits),
         skipped,
     )
+
+
+def _safe_cv_folds(labels: np.ndarray, requested: int) -> tuple[int, str | None]:
+    if requested <= 1:
+        return 0, "cv_folds_disabled"
+    _, counts = np.unique(labels, return_counts=True)
+    if counts.size == 0:
+        return 0, "cv_folds_no_labels"
+    min_count = int(counts.min())
+    folds = min(requested, min_count)
+    if folds < 2:
+        return 0, "cv_folds_insufficient_class_samples"
+    return folds, None
+
+
+def _summarize_cv_scores(values: np.ndarray) -> dict[str, float]:
+    return {
+        "mean": round(float(np.mean(values)), 6),
+        "std": round(float(np.std(values)), 6),
+    }
+
+
+def _cross_validate_sklearn(
+    model: Pipeline,
+    x_train: np.ndarray,
+    y_train: np.ndarray,
+    cv_folds: int,
+    random_state: int,
+) -> dict[str, object]:
+    folds_used, reason = _safe_cv_folds(y_train, cv_folds)
+    summary: dict[str, object] = {
+        "folds_requested": int(cv_folds),
+        "folds_used": int(folds_used),
+    }
+    if folds_used < 2:
+        summary["status"] = "skipped"
+        summary["reason"] = reason
+        return summary
+
+    cv = StratifiedKFold(
+        n_splits=folds_used,
+        shuffle=True,
+        random_state=random_state,
+    )
+    scoring = {
+        "accuracy": "accuracy",
+        "balanced_accuracy": "balanced_accuracy",
+        "f1_macro": "f1_macro",
+        "f1_weighted": "f1_weighted",
+    }
+    try:
+        scores = cross_validate(
+            model,
+            x_train,
+            y_train,
+            cv=cv,
+            scoring=scoring,
+            n_jobs=1,
+        )
+    except Exception as exc:
+        summary["status"] = "failed"
+        summary["reason"] = exc.__class__.__name__
+        return summary
+
+    summary["status"] = "completed"
+    summary["metrics"] = {
+        "accuracy": _summarize_cv_scores(scores["test_accuracy"]),
+        "balanced_accuracy": _summarize_cv_scores(scores["test_balanced_accuracy"]),
+        "f1_macro": _summarize_cv_scores(scores["test_f1_macro"]),
+        "f1_weighted": _summarize_cv_scores(scores["test_f1_weighted"]),
+    }
+    return summary
 
 
 def _build_model(random_state: int, model_kind: str) -> Pipeline:
@@ -187,6 +260,32 @@ def _write_model_card(
         if metrics["model_kind"] == "cnn"
         else "escala de grises"
     )
+    cross_validation = metrics.get("cross_validation", {})
+    cv_section = "No disponible."
+    if isinstance(cross_validation, dict):
+        status = cross_validation.get("status")
+        if status == "completed":
+            cv_metrics = cross_validation.get("metrics", {})
+            lines: list[str] = []
+            for key, label in (
+                ("accuracy", "Accuracy"),
+                ("balanced_accuracy", "Balanced accuracy"),
+                ("f1_macro", "F1 macro"),
+                ("f1_weighted", "F1 weighted"),
+            ):
+                metric = cv_metrics.get(key) if isinstance(cv_metrics, dict) else None
+                if isinstance(metric, dict):
+                    lines.append(
+                        f"- {label}: `{metric.get('mean')}` +/- `{metric.get('std')}`."
+                    )
+            if lines:
+                cv_section = "\n".join(lines)
+        elif status == "skipped":
+            reason = cross_validation.get("reason", "no disponible")
+            cv_section = f"Validacion cruzada no disponible ({reason})."
+        elif status == "failed":
+            reason = cross_validation.get("reason", "error")
+            cv_section = f"Validacion cruzada fallo ({reason})."
     content = f"""# Modelo de IA: clasificador de radiografias
 
 ## Problema resuelto
@@ -216,6 +315,10 @@ se mantiene como comparativa ligera y fallback operativo.
 - Balanced accuracy: `{metrics["balanced_accuracy"]}`.
 - F1 macro: `{metrics["f1_macro"]}`.
 - F1 weighted: `{metrics["f1_weighted"]}`.
+
+## Validacion cruzada
+
+{cv_section}
 
 ## Limitaciones
 
@@ -303,6 +406,117 @@ def _build_cnn_model(image_size: tuple[int, int], class_count: int):
     return model
 
 
+def _cross_validate_cnn(
+    dataframe: pd.DataFrame,
+    image_size: tuple[int, int],
+    batch_size: int,
+    random_state: int,
+    epochs: int,
+    cv_folds: int,
+) -> dict[str, object]:
+    from tensorflow import keras
+
+    folds_used, reason = _safe_cv_folds(dataframe["raw_label"].to_numpy(), cv_folds)
+    summary: dict[str, object] = {
+        "folds_requested": int(cv_folds),
+        "folds_used": int(folds_used),
+        "epochs": int(epochs),
+        "batch_size": int(batch_size),
+    }
+    if folds_used < 2:
+        summary["status"] = "skipped"
+        summary["reason"] = reason
+        return summary
+
+    label_to_id = {label: index for index, label in enumerate(LABELS)}
+    id_to_label = {index: label for label, index in label_to_id.items()}
+
+    def paths_and_ids(subset: pd.DataFrame) -> tuple[list[str], np.ndarray]:
+        paths = [str(resolve_project_path(value)) for value in subset["source_path"]]
+        label_ids = np.asarray([label_to_id[label] for label in subset["raw_label"]], dtype=np.int32)
+        return paths, label_ids
+
+    metrics_stack: dict[str, list[float]] = {
+        "accuracy": [],
+        "balanced_accuracy": [],
+        "f1_macro": [],
+        "f1_weighted": [],
+    }
+
+    cv = StratifiedKFold(
+        n_splits=folds_used,
+        shuffle=True,
+        random_state=random_state,
+    )
+    try:
+        for fold_index, (train_idx, val_idx) in enumerate(
+            cv.split(dataframe, dataframe["raw_label"]),
+            start=1,
+        ):
+            fold_train = dataframe.iloc[train_idx]
+            fold_val = dataframe.iloc[val_idx]
+
+            train_paths, train_label_ids = paths_and_ids(fold_train)
+            val_paths, val_label_ids = paths_and_ids(fold_val)
+
+            train_dataset = _make_cnn_dataset(
+                train_paths,
+                train_label_ids,
+                image_size,
+                batch_size,
+                shuffle=True,
+                random_state=random_state + fold_index,
+            )
+            val_dataset = _make_cnn_dataset(
+                val_paths,
+                val_label_ids,
+                image_size,
+                batch_size,
+                shuffle=False,
+                random_state=random_state + fold_index,
+            )
+
+            model = _build_cnn_model(image_size=image_size, class_count=len(LABELS))
+            early_stop = keras.callbacks.EarlyStopping(
+                monitor="val_loss",
+                patience=5,
+                restore_best_weights=True,
+            )
+            model.fit(
+                train_dataset,
+                validation_data=val_dataset,
+                epochs=epochs,
+                callbacks=[early_stop],
+                verbose=0,
+            )
+
+            predicted_probabilities = model.predict(val_dataset, verbose=0)
+            predicted_ids = np.argmax(predicted_probabilities, axis=1)
+            y_val = np.asarray([id_to_label[int(label_id)] for label_id in val_label_ids])
+            predictions = np.asarray([id_to_label[int(label_id)] for label_id in predicted_ids])
+
+            metrics_stack["accuracy"].append(float(accuracy_score(y_val, predictions)))
+            metrics_stack["balanced_accuracy"].append(
+                float(balanced_accuracy_score(y_val, predictions))
+            )
+            metrics_stack["f1_macro"].append(float(f1_score(y_val, predictions, average="macro")))
+            metrics_stack["f1_weighted"].append(
+                float(f1_score(y_val, predictions, average="weighted"))
+            )
+    except Exception as exc:
+        summary["status"] = "failed"
+        summary["reason"] = exc.__class__.__name__
+        return summary
+
+    summary["status"] = "completed"
+    summary["metrics"] = {
+        key: _summarize_cv_scores(np.asarray(values))
+        for key, values in metrics_stack.items()
+        if values
+    }
+    return summary
+
+
 def _train_cnn_model(
     dataframe: pd.DataFrame,
     output_dir: Path,
@@ -310,10 +524,19 @@ def _train_cnn_model(
     random_state: int,
     epochs: int,
     batch_size: int,
+    cv_folds: int,
 ) -> dict[str, object]:
     from tensorflow import keras
 
     train_dataframe, test_dataframe = _split_manifest_dataframe(dataframe)
+    cross_validation = _cross_validate_cnn(
+        train_dataframe,
+        image_size=image_size,
+        batch_size=batch_size,
+        random_state=random_state,
+        epochs=epochs,
+        cv_folds=cv_folds,
+    )
     train_dataframe, validation_dataframe = train_test_split(
         train_dataframe,
         test_size=0.15,
@@ -408,6 +631,7 @@ def _train_cnn_model(
         "balanced_accuracy": round(float(balanced_accuracy_score(y_test, predictions)), 6),
         "f1_macro": round(float(f1_score(y_test, predictions, average="macro")), 6),
         "f1_weighted": round(float(f1_score(y_test, predictions, average="weighted")), 6),
+        "cross_validation": cross_validation,
         "history": {
             key: [round(float(value), 6) for value in values]
             for key, values in history.history.items()
@@ -451,6 +675,7 @@ def train_model(
     model_kind: str = "mlp",
     epochs: int = 30,
     batch_size: int = 32,
+    cv_folds: int = 5,
 ) -> dict[str, object]:
     dataframe = _load_manifest(manifest_path)
     if model_kind == "cnn":
@@ -461,6 +686,7 @@ def train_model(
             random_state=random_state,
             epochs=epochs,
             batch_size=batch_size,
+            cv_folds=cv_folds,
         )
 
     features, labels, splits, skipped = _extract_dataset(dataframe, image_size=image_size)
@@ -472,6 +698,14 @@ def train_model(
 
     x_train, y_train = features[train_mask], labels[train_mask]
     x_test, y_test = features[test_mask], labels[test_mask]
+
+    cross_validation = _cross_validate_sklearn(
+        _build_model(random_state=random_state, model_kind=model_kind),
+        x_train,
+        y_train,
+        cv_folds=cv_folds,
+        random_state=random_state,
+    )
 
     model = _build_model(random_state=random_state, model_kind=model_kind)
     print(f"[train] fitting model with {len(y_train)} training images")
@@ -503,6 +737,7 @@ def train_model(
         "balanced_accuracy": round(float(balanced_accuracy_score(y_test, predictions)), 6),
         "f1_macro": round(float(f1_score(y_test, predictions, average="macro")), 6),
         "f1_weighted": round(float(f1_score(y_test, predictions, average="weighted")), 6),
+        "cross_validation": cross_validation,
         "classification_report": report,
     }
 
@@ -543,6 +778,7 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     parser.add_argument("--image-size", type=int, default=64)
     parser.add_argument("--random-state", type=int, default=42)
+    parser.add_argument("--cv-folds", type=int, default=5)
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument(
@@ -564,6 +800,7 @@ def main() -> None:
         model_kind=args.model_kind,
         epochs=args.epochs,
         batch_size=args.batch_size,
+        cv_folds=args.cv_folds,
     )
     print(json.dumps(metrics, ensure_ascii=True, indent=2))
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -41,6 +42,93 @@ def _project_ref(path: Path) -> str:
         return path.relative_to(PROJECT_ROOT).as_posix()
     except ValueError:
         return path.name if path.is_absolute() else path.as_posix()
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _safe_float(value: object) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return -1.0
+
+
+def _cv_metric_mean(cv_metrics: object, key: str) -> object:
+    if not isinstance(cv_metrics, dict):
+        return None
+    metric = cv_metrics.get(key)
+    if not isinstance(metric, dict):
+        return None
+    return metric.get("mean")
+
+
+def _selection_score(metrics: dict[str, object]) -> tuple[float, float, str]:
+    cross_validation = metrics.get("cross_validation")
+    if isinstance(cross_validation, dict) and cross_validation.get("status") == "completed":
+        cv_metrics = cross_validation.get("metrics", {})
+        f1_macro = _safe_float(_cv_metric_mean(cv_metrics, "f1_macro"))
+        accuracy = _safe_float(_cv_metric_mean(cv_metrics, "accuracy"))
+        return f1_macro, accuracy, "cross_validation"
+    return _safe_float(metrics.get("f1_macro")), _safe_float(metrics.get("accuracy")), "test"
+
+
+def _select_best_model(model_results: dict[str, dict[str, object]]) -> dict[str, object]:
+    best_kind = None
+    best_score = (-1.0, -1.0)
+    best_source = "test"
+    candidates: dict[str, object] = {}
+
+    for model_kind, metrics in model_results.items():
+        if not isinstance(metrics, dict):
+            continue
+        f1_score_value, accuracy_value, source = _selection_score(metrics)
+        candidates[model_kind] = {
+            "selection_score": f1_score_value,
+            "selection_tiebreaker": accuracy_value,
+            "selection_source": source,
+            "artifacts": metrics.get("artifacts", {}),
+        }
+        if f1_score_value > best_score[0] or (
+            f1_score_value == best_score[0] and accuracy_value > best_score[1]
+        ):
+            best_kind = model_kind
+            best_score = (f1_score_value, accuracy_value)
+            best_source = source
+
+    if best_kind is None:
+        return {
+            "status": "no_candidates",
+            "selection_metric": "f1_macro",
+            "selection_tiebreaker": "accuracy",
+            "candidates": candidates,
+        }
+
+    best_metrics = model_results.get(best_kind, {})
+    best_artifacts = best_metrics.get("artifacts", {}) if isinstance(best_metrics, dict) else {}
+
+    selection = {
+        "status": "selected",
+        "selected_model_kind": best_kind,
+        "selection_metric": "f1_macro",
+        "selection_metric_source": best_source,
+        "selection_score": best_score[0],
+        "selection_tiebreaker": "accuracy",
+        "selection_tiebreaker_score": best_score[1],
+        "model_path": best_artifacts.get("model"),
+        "metrics_path": best_artifacts.get("metrics"),
+        "generated_at": _utc_now(),
+        "candidates": candidates,
+    }
+
+    best_model_path = PROJECT_ROOT / "ml" / "model_artifacts" / "best_model.json"
+    best_model_path.parent.mkdir(parents=True, exist_ok=True)
+    best_model_path.write_text(
+        json.dumps(selection, ensure_ascii=True, indent=2),
+        encoding="utf-8",
+    )
+    return selection
 
 
 def run_ingestion() -> pd.DataFrame:
@@ -173,6 +261,7 @@ def run_model_training(
     epochs: int = 30,
     batch_size: int = 32,
     random_state: int = 42,
+    cv_folds: int = 5,
 ) -> dict[str, object]:
     settings = get_settings()
     from ml.models.train_radiography_model import train_model
@@ -197,6 +286,7 @@ def run_model_training(
             "image_size": list(resolved_image_size),
             "epochs": epochs,
             "batch_size": batch_size,
+            "cv_folds": cv_folds,
         },
     )
     metrics = train_model(
@@ -207,6 +297,7 @@ def run_model_training(
         random_state=random_state,
         epochs=epochs,
         batch_size=batch_size,
+        cv_folds=cv_folds,
     )
     save_output_to_mongo(settings, f"radiography_model_{model_kind}_metrics", metrics)
     log_event(
@@ -245,6 +336,7 @@ def main() -> None:
     parser.add_argument("--spark", action="store_true", help="Generate an additional PySpark summary")
     parser.add_argument("--mlp-image-size", type=int, default=32, help="Square image size for MLP training")
     parser.add_argument("--cnn-image-size", type=int, default=128, help="Square image size for CNN training")
+    parser.add_argument("--cv-folds", type=int, default=5, help="Number of folds for cross-validation")
     parser.add_argument("--epochs", type=int, default=30, help="Maximum epochs for CNN training")
     parser.add_argument("--batch-size", type=int, default=32, help="Batch size for CNN training")
     parser.add_argument("--random-state", type=int, default=42, help="Random seed for model training")
@@ -278,6 +370,7 @@ def main() -> None:
                 epochs=args.epochs,
                 batch_size=args.batch_size,
                 random_state=args.random_state,
+                cv_folds=args.cv_folds,
             )
         if args.train_models or args.train_cnn:
             model_results["cnn"] = run_model_training(
@@ -286,8 +379,13 @@ def main() -> None:
                 epochs=args.epochs,
                 batch_size=args.batch_size,
                 random_state=args.random_state,
+                cv_folds=args.cv_folds,
             )
         summary["models"] = model_results
+        if model_results:
+            selection = _select_best_model(model_results)
+            summary["model_selection"] = selection
+            save_output_to_mongo(get_settings(), "radiography_model_selection", selection)
 
     print(json.dumps(summary, ensure_ascii=True, indent=2))
 

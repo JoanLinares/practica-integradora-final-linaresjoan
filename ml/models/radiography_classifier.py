@@ -32,6 +32,7 @@ CNN_MODEL_PATH = (
     / "radiography_classifier_cnn"
     / "radiography_classifier.h5"
 )
+BEST_MODEL_PATH = PROJECT_ROOT / "ml" / "model_artifacts" / "best_model.json"
 LABELS = ("NORMAL", "PNEUMONIA", "COVID19")
 
 
@@ -54,11 +55,31 @@ def _default_model_path() -> Path:
     configured_path = os.getenv("RADIOGRAPHY_MODEL_PATH")
     if configured_path:
         return resolve_project_path(configured_path)
+    best_model_path = _load_best_model_path()
+    if best_model_path is not None and best_model_path.exists():
+        return best_model_path
     if CNN_MODEL_PATH.exists():
         return CNN_MODEL_PATH
     if MLP_MODEL_PATH.exists():
         return MLP_MODEL_PATH
     return BASELINE_MODEL_PATH
+
+
+def _load_best_model_path() -> Path | None:
+    if not BEST_MODEL_PATH.exists():
+        return None
+    try:
+        payload = json.loads(BEST_MODEL_PATH.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return None
+    model_path = None
+    if isinstance(payload, dict):
+        model_path = payload.get("model_path")
+        if not model_path and isinstance(payload.get("artifacts"), dict):
+            model_path = payload["artifacts"].get("model")
+    if not model_path:
+        return None
+    return resolve_project_path(model_path)
 
 
 DEFAULT_MODEL_PATH = _default_model_path()

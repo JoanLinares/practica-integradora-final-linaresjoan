@@ -717,3 +717,56 @@ login de Airflow debe quedar centralizado en variables de entorno para evitar cr
 
 El ajuste reduce friccion para levantar todo el entorno y agiliza las pruebas del portal y la
 orquestacion en Airflow desde un unico flujo.
+
+## Registro 2026-05-18-002
+
+### Prompt recibido
+
+Se solicita que el entrenamiento de modelos en la pipeline calcule accuracy, F1 y validacion
+cruzada para seleccionar el mejor modelo, y que el cambio quede documentado con Spec Kit y en el
+diario de IA.
+
+### Modelo utilizado
+
+- Herramienta: GitHub Copilot.
+- Modelo: GPT-5.2-Codex.
+- Uso: ampliacion del entrenamiento con validacion cruzada, seleccion del mejor modelo y
+  actualizacion de la especificacion con Spec Kit.
+
+### Interpretacion tecnica
+
+Se interpreta que el entrenamiento debe producir metricas comparables (accuracy y F1 macro/weighted),
+reportar validacion cruzada en el conjunto de entrenamiento y registrar un modelo preferido para
+inferencia con una metrica de seleccion clara (priorizando F1 macro).
+
+### Resultado generado
+
+- Se agrega validacion cruzada con metricas medias y desviacion estandar en el entrenamiento.
+- Se registra una seleccion de mejor modelo y se guarda `best_model.json` con la version preferida.
+- La inferencia prioriza el modelo seleccionado si existe el artefacto.
+- Se actualiza la especificacion del modelo en `docs/specs/003-modelo-ia-radiografias` mediante
+  Spec Kit para reflejar las nuevas exigencias.
+
+### Decisiones tomadas
+
+- Usar F1 macro como metrica principal de seleccion y accuracy como desempate.
+- Ejecutar validacion cruzada sobre el split de entrenamiento para evitar fuga de datos.
+- Mantener los artefactos y metricas en `ml/model_artifacts` y conservar referencias relativas.
+
+### Casos donde la IA acerto
+
+- Integro la validacion cruzada sin romper el flujo actual de entrenamiento.
+- Dejo un registro claro del modelo preferido para inferencia.
+- Sincronizo la especificacion SDD con el cambio funcional.
+
+### Casos que requieren revision humana
+
+- Verificar el tiempo total de entrenamiento si la validacion cruzada se ejecuta con datasets
+  grandes.
+- Revisar la metrica de seleccion en casos limite (por ejemplo, empate entre modelos).
+- Ejecutar un entrenamiento completo y validar que el modelo preferido se use en la inferencia.
+
+### Impacto estimado en productividad
+
+El equipo gana una evaluacion mas robusta de modelos y reduce discusiones manuales sobre cual
+artefacto usar en la demo, al quedar documentada y automatizada la seleccion del mejor modelo.

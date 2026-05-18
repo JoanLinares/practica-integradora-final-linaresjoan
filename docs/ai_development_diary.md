@@ -667,3 +667,53 @@ compartir la misma imagen del proyecto.
 - Metricas CNN generadas: accuracy `0.946303`, balanced accuracy `0.927356` y F1 macro `0.932685`.
 - Las metricas MLP existentes se mantienen como comparativa: accuracy `0.951751`, balanced
   accuracy `0.946714` y F1 macro `0.941432`.
+
+## Registro 2026-05-18-001
+
+### Prompt recibido
+
+Se solicita incluir en `.env` las credenciales de Airflow para iniciar sesion usando los valores
+definidos en `docker-compose.yml`, asegurar que Docker levante Airflow y toda la aplicacion por
+defecto, y registrar el prompt de forma profesional en el diario de desarrollo asistido por IA.
+
+### Modelo utilizado
+
+- Herramienta: GitHub Copilot.
+- Modelo: GPT-5.2-Codex.
+- Uso: ajuste de `.env`, actualizacion de Compose para arranque completo y documentacion.
+
+### Interpretacion tecnica
+
+Se interpreta que el equipo quiere un arranque simple del stack completo sin perfiles, y que el
+login de Airflow debe quedar centralizado en variables de entorno para evitar credenciales hardcode.
+
+### Resultado generado
+
+- Se agregan `APACHE_AIRFLOW_USERNAME` y `APACHE_AIRFLOW_PASSWORD` en `.env` con los valores por
+  defecto definidos en Compose.
+- Se eliminan los perfiles de `app` y `mongo` para que `docker compose up` levante toda la
+  aplicacion junto con Airflow.
+- Se registra el cambio en el diario de IA.
+
+### Decisiones tomadas
+
+- Reutilizar los valores por defecto de Compose en `.env` para mantener un unico origen de verdad.
+- Mantener credenciales de ejemplo para entorno local y dejar la actualizacion real al equipo.
+- Levantar el stack completo sin perfiles para simplificar la ejecucion.
+
+### Casos donde la IA acerto
+
+- Centralizo el login de Airflow en `.env` y evito tocar codigo de DAG o imagenes.
+- Hizo que el stack completo arranque con un solo comando.
+- Mantuvo el aislamiento entre servicios sin romper dependencias existentes.
+
+### Casos que requieren revision humana
+
+- Sustituir las credenciales de ejemplo si el entorno no es local.
+- Confirmar que `.env` no se suba al repositorio.
+- Ejecutar `docker compose up --build` y validar el login en la UI de Airflow.
+
+### Impacto estimado en productividad
+
+El ajuste reduce friccion para levantar todo el entorno y agiliza las pruebas del portal y la
+orquestacion en Airflow desde un unico flujo.

@@ -2,10 +2,6 @@ name: hospital-intelligent-support
 
 x-airflow-common: &airflow-common
   image: hospital-support-airflow:latest
-  build:
-    context: .
-    dockerfile: Dockerfile
-    target: airflow
   environment: &airflow-common-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
@@ -39,8 +35,6 @@ x-airflow-common: &airflow-common
 services:
   app:
     image: hospital-support-app:latest
-    profiles:
-      - app
     build:
       context: .
       dockerfile: Dockerfile
@@ -117,6 +111,10 @@ services:
 
   airflow-webserver:
     <<: *airflow-common
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: airflow
     container_name: hospital-support-airflow-webserver
     restart: unless-stopped
     command: webserver
@@ -140,9 +138,6 @@ services:
         condition: service_completed_successfully
 
   mongo:
-    profiles:
-      - app
-      - local-mongo
     image: mongo:7
     container_name: hospital-support-mongo
     restart: unless-stopped

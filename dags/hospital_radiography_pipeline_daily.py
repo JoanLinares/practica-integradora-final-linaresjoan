@@ -26,7 +26,7 @@ default_args = {
 
 with DAG(
     dag_id="hospital_radiography_pipeline_daily",
-    description="Ejecuta diariamente la pipeline de radiografias del proyecto hospitalario.",
+    description="Ejecuta diariamente la pipeline y reentrena los modelos MLP/CNN.",
     default_args=default_args,
     schedule="0 2 * * *",
     start_date=pendulum.datetime(2026, 5, 11, tz="Europe/Madrid"),
@@ -38,8 +38,9 @@ with DAG(
     # Hospital Radiography Pipeline
 
     Orquesta la pipeline de datos en fases independientes:
-    ingesta, limpieza, transformacion y analisis. La planificacion
-    esta fijada a las 02:00 cada dia en la zona horaria Europe/Madrid.
+    ingesta, limpieza, transformacion, analisis y entrenamiento de
+    modelos MLP y CNN. La planificacion esta fijada a las 02:00 cada dia en
+    la zona horaria Europe/Madrid.
     """
 
     ingest_manifest = BashOperator(
@@ -70,4 +71,37 @@ with DAG(
         env=COMMON_ENV,
     )
 
-    ingest_manifest >> clean_quality >> transform_metadata >> analyze_dataset
+    train_radiography_mlp = BashOperator(
+        task_id="train_radiography_mlp",
+        bash_command=(
+            f"cd {PROJECT_DIR} && "
+            "python -m src.pipeline.run_pipeline "
+            "--train-mlp "
+            "--mlp-image-size 32"
+        ),
+        append_env=True,
+        env=COMMON_ENV,
+    )
+
+    train_radiography_cnn = BashOperator(
+        task_id="train_radiography_cnn",
+        bash_command=(
+            f"cd {PROJECT_DIR} && "
+            "python -m src.pipeline.run_pipeline "
+            "--train-cnn "
+            "--cnn-image-size 128 "
+            "--epochs 30 "
+            "--batch-size 32"
+        ),
+        append_env=True,
+        env=COMMON_ENV,
+    )
+
+    (
+        ingest_manifest
+        >> clean_quality
+        >> transform_metadata
+        >> analyze_dataset
+    )
+
+    analyze_dataset >> [train_radiography_mlp, train_radiography_cnn]

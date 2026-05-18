@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.pipeline.config import get_settings
+from src.pipeline.config import PROJECT_ROOT, get_settings
 from src.pipeline.database import (
     log_event,
     save_output_to_mongo,
@@ -36,6 +36,13 @@ def _read_csv(path: Path) -> pd.DataFrame:
     return pd.read_csv(path)
 
 
+def _project_ref(path: Path) -> str:
+    try:
+        return path.relative_to(PROJECT_ROOT).as_posix()
+    except ValueError:
+        return path.name if path.is_absolute() else path.as_posix()
+
+
 def run_ingestion() -> pd.DataFrame:
     settings = get_settings()
     log_event(settings, "ingestion", "info", "Building image manifest")
@@ -51,8 +58,8 @@ def run_ingestion() -> pd.DataFrame:
         "radiography_ingestion",
         {
             "records": int(len(manifest)),
-            "artifact": str(settings.raw_manifest_path),
-            "dataset_root": str(settings.dataset_root),
+            "artifact": _project_ref(settings.raw_manifest_path),
+            "dataset_root": _project_ref(settings.dataset_root),
         },
     )
     log_event(
@@ -60,7 +67,7 @@ def run_ingestion() -> pd.DataFrame:
         "ingestion",
         "info",
         "Manifest generated",
-        {"records": int(len(manifest)), "artifact": str(settings.raw_manifest_path)},
+        {"records": int(len(manifest)), "artifact": _project_ref(settings.raw_manifest_path)},
     )
     return manifest
 
@@ -108,7 +115,7 @@ def run_transformation(
         "radiography_transformation",
         {
             "records": int(len(transformed)),
-            "artifact": str(settings.transformed_manifest_path),
+            "artifact": _project_ref(settings.transformed_manifest_path),
             "target_image_size": list(settings.target_image_size),
             "images_written": write_images,
         },
@@ -155,9 +162,66 @@ def run_analysis(transformed: pd.DataFrame | None = None, use_spark: bool = Fals
         "analysis",
         "info",
         "Analysis report generated",
-        {"artifact": str(settings.analysis_report_path)},
+        {"artifact": _project_ref(settings.analysis_report_path)},
     )
     return summary
+
+
+def run_model_training(
+    model_kind: str,
+    image_size: tuple[int, int] | None = None,
+    epochs: int = 30,
+    batch_size: int = 32,
+    random_state: int = 42,
+) -> dict[str, object]:
+    settings = get_settings()
+    from ml.models.train_radiography_model import train_model
+
+    if model_kind == "mlp":
+        output_dir = PROJECT_ROOT / "ml" / "model_artifacts" / "radiography_classifier_mlp"
+        resolved_image_size = image_size or (32, 32)
+    elif model_kind == "cnn":
+        output_dir = PROJECT_ROOT / "ml" / "model_artifacts" / "radiography_classifier_cnn"
+        resolved_image_size = image_size or (128, 128)
+    else:
+        raise ValueError(f"Unsupported pipeline model training kind: {model_kind}")
+
+    log_event(
+        settings,
+        f"training_{model_kind}",
+        "info",
+        f"Training radiography {model_kind.upper()} model",
+        {
+            "manifest": _project_ref(settings.clean_manifest_path),
+            "output_dir": _project_ref(output_dir),
+            "image_size": list(resolved_image_size),
+            "epochs": epochs,
+            "batch_size": batch_size,
+        },
+    )
+    metrics = train_model(
+        manifest_path=settings.clean_manifest_path,
+        output_dir=output_dir,
+        image_size=resolved_image_size,
+        model_kind=model_kind,
+        random_state=random_state,
+        epochs=epochs,
+        batch_size=batch_size,
+    )
+    save_output_to_mongo(settings, f"radiography_model_{model_kind}_metrics", metrics)
+    log_event(
+        settings,
+        f"training_{model_kind}",
+        "info",
+        f"Radiography {model_kind.upper()} model training completed",
+        {
+            "accuracy": metrics.get("accuracy"),
+            "balanced_accuracy": metrics.get("balanced_accuracy"),
+            "f1_macro": metrics.get("f1_macro"),
+            "artifacts": metrics.get("artifacts", {}),
+        },
+    )
+    return metrics
 
 
 def run_all(write_images: bool = False, use_spark: bool = False) -> dict[str, object]:
@@ -174,11 +238,22 @@ def main() -> None:
     parser.add_argument("--clean", action="store_true", help="Run cleaning only")
     parser.add_argument("--transform", action="store_true", help="Run transformation only")
     parser.add_argument("--analyze", action="store_true", help="Run analysis only")
+    parser.add_argument("--train-models", action="store_true", help="Train both MLP and CNN models")
+    parser.add_argument("--train-mlp", action="store_true", help="Train the MLP radiography model")
+    parser.add_argument("--train-cnn", action="store_true", help="Train the CNN radiography model")
     parser.add_argument("--write-images", action="store_true", help="Write resized grayscale images to processed storage")
     parser.add_argument("--spark", action="store_true", help="Generate an additional PySpark summary")
+    parser.add_argument("--mlp-image-size", type=int, default=32, help="Square image size for MLP training")
+    parser.add_argument("--cnn-image-size", type=int, default=128, help="Square image size for CNN training")
+    parser.add_argument("--epochs", type=int, default=30, help="Maximum epochs for CNN training")
+    parser.add_argument("--batch-size", type=int, default=32, help="Batch size for CNN training")
+    parser.add_argument("--random-state", type=int, default=42, help="Random seed for model training")
     args = parser.parse_args()
 
-    if args.all or not any([args.ingest, args.clean, args.transform, args.analyze]):
+    train_requested = args.train_models or args.train_mlp or args.train_cnn
+    data_requested = args.ingest or args.clean or args.transform or args.analyze
+
+    if args.all or not any([data_requested, train_requested]):
         summary = run_all(write_images=args.write_images, use_spark=args.spark)
     else:
         summary = {}
@@ -192,6 +267,27 @@ def main() -> None:
             transformed = None
         if args.analyze:
             summary = run_analysis(transformed, use_spark=args.spark)
+
+    if train_requested:
+        summary = dict(summary) if isinstance(summary, dict) else {"pipeline": summary}
+        model_results: dict[str, object] = {}
+        if args.train_models or args.train_mlp:
+            model_results["mlp"] = run_model_training(
+                "mlp",
+                image_size=(args.mlp_image_size, args.mlp_image_size),
+                epochs=args.epochs,
+                batch_size=args.batch_size,
+                random_state=args.random_state,
+            )
+        if args.train_models or args.train_cnn:
+            model_results["cnn"] = run_model_training(
+                "cnn",
+                image_size=(args.cnn_image_size, args.cnn_image_size),
+                epochs=args.epochs,
+                batch_size=args.batch_size,
+                random_state=args.random_state,
+            )
+        summary["models"] = model_results
 
     print(json.dumps(summary, ensure_ascii=True, indent=2))
 

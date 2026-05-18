@@ -63,7 +63,8 @@ RUN pip install --no-cache-dir \
     "opencv-python-headless>=4.10.0.84,<5.0.0" \
     "PyYAML>=6.0.1,<7.0.0" \
     "pydantic>=2.7.1,<3.0.0" \
-    "requests>=2.32.0,<3.0.0"
+    "requests>=2.32.0,<3.0.0" \
+    "tensorflow>=2.20.0,<3.0.0"
 
 COPY --chown=airflow:0 pyproject.toml enunciado.md app.py ./
 COPY --chown=airflow:0 src ./src

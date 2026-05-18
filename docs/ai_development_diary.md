@@ -105,7 +105,7 @@ siguiendo un modelo dimensional con tablas de dimensiones y hechos.
 ### Modelo utilizado
 
 - Herramienta: Codex de OpenAI.
-- Modelo: Codex basado en GPT-5.
+- Modelo: Codex basado en GPT-5.5
 - Uso: revision del repositorio, ajuste de migraciones Alembic, modificacion del pipeline y
   documentacion de la decision tecnica.
 
@@ -181,7 +181,7 @@ desarrollo asistido por IA.
 ### Modelo utilizado
 
 - Herramienta: Codex de OpenAI.
-- Modelo: Codex basado en GPT-5.
+- Modelo: Codex basado en GPT-5.5
 - Uso: revision de la configuracion Docker existente, incorporacion de Airflow, creacion del DAG
   de orquestacion y documentacion tecnica del cambio.
 
@@ -251,7 +251,7 @@ aplicacion porque `openjdk-17-jre-headless` no tiene candidato de instalacion en
 ### Modelo utilizado
 
 - Herramienta: Codex de OpenAI.
-- Modelo: Codex basado en GPT-5.
+- Modelo: Codex basado en GPT-5.5
 - Uso: diagnostico del error de build Docker, ajuste minimo de la imagen base y validacion del
   fichero Compose.
 
@@ -307,7 +307,7 @@ prompt y la solucion de forma profesional en el diario de desarrollo.
 ### Modelo utilizado
 
 - Herramienta: Codex de OpenAI.
-- Modelo: Codex basado en GPT-5.
+- Modelo: Codex basado en GPT-5.5
 - Uso: analisis de logs de Airflow, refactor del DAG, correccion de la carga a NeonDB y
   documentacion tecnica del incidente.
 
@@ -360,3 +360,360 @@ en el entorno de Airflow no se reconoce como conexion compatible y acaba intenta
 La IA convierte el DAG en una orquestacion mas profesional y auditable. Separar tareas permite
 identificar fallos por fase, reintentar con mas precision y explicar mejor la arquitectura de datos
 del proyecto durante la defensa o entrega tecnica.
+
+## Registro 2026-05-12-001
+
+### Prompt recibido
+
+El equipo solicita seguir el enunciado y construir una web con administracion de usuarios y sus
+enfermedades, carga de imagenes para inferencia y resultados visibles en el portal. Ademas se pide
+pasar el trabajo por Spec Kit (SDD) y documentar los prompts en este diario usando GitHub Copilot
+con el modelo GPT-5.2-Codex (xhigh).
+
+### Modelo utilizado
+
+- Herramienta: GitHub Copilot.
+- Modelo: GPT-5.2-Codex (xhigh).
+- Uso: generacion de especificacion SDD, implementacion del portal web y endpoints de soporte.
+
+### Interpretacion tecnica
+
+Se interpreta que el portal debe cubrir administracion basica de pacientes, la carga de
+radiografias y la consulta de inferencias del modelo, incluyendo advertencias de soporte a
+decision. Se debe mantener trazabilidad SDD mediante una nueva especificacion en `docs/specs/` y
+conservar rutas portables para imagenes cargadas.
+
+### Resultado generado
+
+- Se crea la especificacion SDD para el portal web en `docs/specs/007-portal-web-administracion`.
+- Se genera el checklist de calidad para la nueva especificacion.
+- Se implementa la UI web con HTML, CSS y JS en `src/web`.
+- Se amplian endpoints en `app.py` para administrar pacientes, cargar imagenes y registrar
+  inferencias.
+- Se añade persistencia local en JSON para pacientes e historial de inferencias.
+
+### Decisiones tomadas
+
+- Guardar pacientes e inferencias en JSON bajo `ml/data/processed/web` para un demo reproducible.
+- Almacenar radiografias cargadas en `ml/data/uploads` y registrar solo rutas relativas.
+- Mantener el endpoint JSON existente de inferencia y agregar un endpoint nuevo para upload.
+- Mostrar advertencias clinicas visibles en la portada del portal.
+
+### Casos donde la IA acerto
+
+- Conecto la UI con el modelo existente sin duplicar logica de inferencia.
+- Evito persistir rutas absolutas en los datos del portal.
+- Propuso un dashboard con secciones claras de administracion, inferencia y seguimiento.
+
+### Casos que requieren revision humana
+
+- Ejecutar entrenamiento del modelo si el artefacto no existe en el entorno.
+- Validar el flujo de upload y la politica de retencion de imagenes para la entrega final.
+- Confirmar que los textos del portal cumplen el tono clinico esperado por el profesor.
+
+### Impacto estimado en productividad
+
+La IA acelera la creacion del portal y su documentacion SDD, reduciendo el tiempo de integrar
+interfaz, endpoints y registro de inferencias sin perder trazabilidad.
+
+## Registro 2026-05-12-002
+
+### Prompt recibido
+
+Se solicita usar la estructura existente de API y frontend con rutas separadas, evitando concentrar
+todo en `app.py`, y documentar el cambio de forma profesional en el diario.
+
+### Modelo utilizado
+
+- Herramienta: GitHub Copilot.
+- Modelo: GPT-5.2-Codex.
+- Uso: refactor del entrypoint Flask, modularizacion de rutas y documentacion del ajuste.
+
+### Interpretacion tecnica
+
+Se interpreta que el portal ya cumple el alcance funcional, pero requiere una arquitectura mas
+limpia: rutas web en `src/web/routers`, rutas API en `src/api/routers`, y utilidades compartidas
+para persistencia local y verificacion de servicios, sin cambiar contratos ni comportamiento.
+
+### Resultado generado
+
+- `app.py` queda como factory y registro de blueprints.
+- Se crean routers separados para salud, informacion, pacientes e inferencias.
+- Se crea un router web dedicado para la portada y el portal.
+- Se extrae la persistencia JSON y la gestion de uploads a un modulo de servicios.
+- Se centraliza la comprobacion de NeonDB y MongoDB en un modulo compartido.
+
+### Decisiones tomadas
+
+- Mantener intactas las rutas y payloads existentes del API.
+- Conservar el almacenamiento local en `ml/data/processed/web` para el demo.
+- Mantener referencias relativas para imagenes subidas.
+- Evitar cambios visuales en el portal para reducir riesgos.
+
+### Casos donde la IA acerto
+
+- Redujo el tamaño de `app.py` sin cambiar el comportamiento.
+- Alineo el proyecto con la estructura de carpetas ya definida.
+- Facilito futuras extensiones al separar responsabilidades.
+
+### Casos que requieren revision humana
+
+- Ejecutar un smoke test de los endpoints principales y la portada.
+- Confirmar que el portal web sigue cargando assets y consumiendo el API.
+
+### Impacto estimado en productividad
+
+La refactorizacion mejora la mantenibilidad y reduce el acoplamiento entre rutas web y API, lo que
+facilita el trabajo en equipo y la evolucion futura del portal.
+
+## Registro 2026-05-12-003
+
+### Prompt recibido
+
+El equipo solicita reestructurar el portal: quitar la seccion independiente de subida de imagenes,
+integrar la radiografia en el formulario de registro/edicion de paciente, eliminar pacientes
+hardcodeados, persistir pacientes en NeonDB, documentar el cambio en SDD/Spec Kit y aclarar que el
+historial corresponde a las inferencias ejecutadas por el modelo.
+
+### Modelo utilizado
+
+- Herramienta: Codex.
+- Modelo: GPT-5.5
+- Uso: reestructuracion funcional del portal, persistencia NeonDB y actualizacion SDD.
+
+### Interpretacion tecnica
+
+Se interpreta que NeonDB debe ser el origen de verdad del portal para pacientes e historial de
+inferencias. El alta de paciente no debe pedir diagnostico ni sospecha IA; la sospecha se actualiza
+solo si se adjunta una radiografia y el modelo produce una prediccion. El historial se mantiene como
+registro auditable de ejecuciones del modelo con paciente, imagen relativa, prediccion, confianza,
+probabilidades y fecha.
+
+### Resultado generado
+
+- Se actualiza la especificacion `docs/specs/007-portal-web-administracion/spec.md`.
+- Se anaden `plan.md` y `tasks.md` en la carpeta SDD de la feature.
+- Se crea persistencia transaccional del portal en NeonDB bajo el esquema `portal`.
+- Se anade una migracion Alembic para `portal.patients` y `portal.inferences`.
+- Se cambian los endpoints de pacientes para usar NeonDB en lugar de JSON local.
+- Se mueve la carga de radiografia al formulario de paciente y se elimina la seccion independiente
+  de inferencia del portal.
+
+### Decisiones tomadas
+
+- Mantener referencias de imagen relativas bajo `ml/data/uploads`.
+- Crear tablas del portal separadas del esquema dimensional `warehouse` para no mezclar operacion
+  web transaccional con analitica del pipeline.
+- Conservar el endpoint de upload para la API, pero consumirlo desde el formulario de paciente.
+- Devolver error claro si NeonDB no esta configurada, porque los pacientes ya no deben depender de
+  almacenamiento local de demostracion.
+
+### Casos donde la IA acerto
+
+- Identifico que el contador de pacientes provenia de datos semilla y elimino esa inicializacion.
+- Unifico el flujo de paciente e inferencia para que la sospecha IA salga del modelo.
+- Hizo explicito el significado del historial como auditoria de inferencias.
+
+### Casos que requieren revision humana
+
+- Ejecutar `python -m alembic -c src/database/neondb/alembic.ini upgrade head` con credenciales
+  reales si se quiere gestionar el esquema solo por migraciones.
+- Probar el flujo completo con una radiografia valida y NeonDB accesible desde el entorno.
+- Confirmar la politica final de retencion de imagenes cargadas.
+
+### Impacto estimado en productividad
+
+La reestructuracion reduce datos ficticios en la demo, mejora la trazabilidad clinica y acerca el
+portal al flujo esperado: registrar paciente, adjuntar radiografia, ejecutar modelo y consultar el
+historial de inferencias desde una fuente persistente.
+
+## Registro 2026-05-13-001
+
+### Prompt recibido
+
+El equipo solicita anadir accuracy del modelo en un notebook, aplicar contenidos de redes
+neuronales vistos en clase y hacer que el formulario web influya en el soporte clinico, porque el
+modelo actual parece detectar bien si el pulmon esta alterado pero tiende a indicar COVID19 cuando
+hay patologia.
+
+### Modelo utilizado
+
+- Herramienta: Codex.
+- Modelo: GPT-5.5
+- Uso: revision de specs existentes, ampliacion del entrenamiento neuronal, notebook de accuracy y
+  ajuste de API/portal para contexto clinico.
+
+### Interpretacion tecnica
+
+Se interpreta que el proyecto necesita evidenciar investigacion de arquitectura, preprocesado,
+metricas y conexion con infraestructura. Para imagenes, la CNN es la arquitectura mas defendible
+academicamente. Se deja un notebook con CNN Keras ejecutable y se anade un MLP ejecutable con
+scikit-learn usando conceptos de clase: capas densas, ReLU, Adam, batches y parada temprana. El formulario no debe
+sobrescribir la clase radiologica; debe modular la prioridad clinica y explicar factores.
+
+### Resultado generado
+
+- Se actualizan las specs `003`, `004` y `007` para incluir accuracy neuronal y contexto clinico.
+- Se crea `ml/notebooks/05_modelo_red_neuronal_accuracy.ipynb` con baseline, matriz de confusion,
+  MLP opcional y CNN Keras ejecutable.
+- Se cambia el entrenamiento por defecto a un MLP neuronal y se conserva `--model-kind baseline`.
+- Se entrena un artefacto MLP en `ml/model_artifacts/radiography_classifier_mlp` con accuracy de
+  test `0.951751`, balanced accuracy `0.946714` y F1 macro `0.941432`.
+- Se anade `src/services/clinical_context.py` para calcular prioridad de soporte con edad, riesgo,
+  condiciones, notas y probabilidades del modelo.
+- Se actualizan API, persistencia NeonDB y portal para devolver, guardar y mostrar prioridad
+  clinica y factores explicativos.
+
+### Decisiones tomadas
+
+- Mantener la prediccion de imagen separada de la prioridad clinica para evitar presentar el
+  sistema como diagnostico automatico.
+- Usar `clinical_support` como estructura explicable: prioridad, puntuacion, recomendacion,
+  factores y advertencia.
+- Registrar columnas nuevas en `portal.inferences` y resumen en `portal.patients` para trazabilidad.
+- Dejar TensorFlow como camino recomendado para CNN y mantener el MLP como artefacto operativo
+  ligero para API y Airflow.
+- Usar automaticamente el artefacto MLP cuando existe y caer al artefacto baseline cuando no se ha
+  generado todavia.
+
+### Casos que requieren revision humana
+
+- Ejecutar el bloque CNN del notebook si el profesor exige entrenamiento CNN real.
+- Revisar clinicamente los factores de prioridad antes de presentar el portal como decision
+  sanitaria real.
+- Si el proyecto se clona en otro equipo, regenerar el MLP o configurar `RADIOGRAPHY_MODEL_PATH`
+  para seleccionar explicitamente el artefacto deseado.
+
+## Registro 2026-05-13-002
+
+### Prompt recibido
+
+El equipo pregunta si el DAG debe modificarse para que, cuando entren nuevas imagenes, Airflow
+procese el dataset y reentrene automaticamente el modelo. Tambien solicita decidir si conviene
+mantener el MLP o el modelo baseline anterior.
+
+### Interpretacion tecnica
+
+Se interpreta que el flujo deseado ya no es solo refrescar manifests y reportes, sino cerrar el
+ciclo de datos hasta el artefacto de inferencia. Como el MLP entrenado en el entorno actual supera
+al baseline lineal en accuracy y es mas ligero para ejecuciones diarias, se elige el MLP para la
+automatizacion de Airflow. La CNN queda disponible en el notebook con TensorFlow para investigacion.
+
+### Resultado generado
+
+- Se anade la tarea `train_radiography_model` al DAG diario despues de `analyze_dataset`.
+- La tarea entrena `--model-kind mlp` con imagenes `32x32` y escribe artefactos en
+  `ml/model_artifacts/radiography_classifier_mlp`.
+- Se actualiza la especificacion de infraestructura para cubrir el reentrenamiento automatizado.
+- Se actualiza el README con el nuevo alcance del DAG.
+
+### Decisiones tomadas
+
+- Quedarse con el MLP para la demo y la automatizacion por tener mejor rendimiento que el baseline:
+  accuracy `0.951751` frente a `0.932296`.
+- Mantener el baseline como fallback y como comparativa reproducible.
+- No automatizar CNN por coste de entrenamiento diario; queda para investigacion y comparativa.
+
+## Registro 2026-05-13-003
+
+### Prompt recibido
+
+El equipo solicita instalar TensorFlow en el venv, declararlo en `pyproject.toml` y ejecutar
+`uv sync`, porque la explicacion de que la CNN solo estaba documentada quedaba poco convincente.
+
+### Resultado generado
+
+- Se anade `tensorflow>=2.20.0,<3.0.0` a las dependencias principales del proyecto.
+- Se ejecuta `uv sync` y queda instalado `tensorflow==2.21.0`.
+- Se ejecuta `uv sync --extra notebooks` para recuperar Jupyter/ipykernel junto con TensorFlow.
+- Se actualiza el notebook de modelo para indicar que la CNN con Keras es ejecutable en el entorno.
+
+### Validacion
+
+- `import tensorflow as tf` devuelve version `2.21.0`.
+- `import nbformat` devuelve version `5.10.4`.
+
+## Registro 2026-05-13-004
+
+### Prompt recibido
+
+El equipo solicita que MLP y CNN queden conectados en Airflow, en la pipeline y en los notebooks,
+que la CNN use 30 epochs, y que `docker compose up` no genere tres imagenes hospitalarias
+distintas para los servicios de Airflow.
+
+### Interpretacion tecnica
+
+Se interpreta que el entrenamiento debe formar parte del flujo operativo comun, no solo de un
+script manual. La CNN queda como modelo principal para imagenes y el MLP como comparativa neuronal
+ligera/fallback. Airflow debe reutilizar la pipeline para evitar duplicacion de logica. En Docker,
+los tres servicios de Airflow pueden seguir existiendo como contenedores distintos, pero deben
+compartir la misma imagen del proyecto.
+
+### Resultado generado
+
+- Se anaden a `src.pipeline.run_pipeline` las opciones `--train-mlp`, `--train-cnn` y
+  `--train-models`.
+- El DAG diario entrena MLP y CNN despues de `analyze_dataset` llamando a la pipeline.
+- La CNN se configura con `--epochs 30`, `--batch-size 32` e imagenes `128x128`.
+- El notebook `05_modelo_red_neuronal_accuracy.ipynb` llama a `run_model_training` de la pipeline
+  para MLP/CNN y compara metricas existentes.
+- `docker-compose.yml` reutiliza `hospital-support-airflow:latest` en `airflow-init`,
+  `airflow-webserver` y `airflow-scheduler`.
+- La API prioriza el artefacto CNN si existe y cae al MLP si no se ha generado.
+
+### Validacion
+
+- El entrenamiento CNN completo con 30 epochs solicitadas paro por `EarlyStopping` en 20 epochs.
+- Metricas CNN generadas: accuracy `0.946303`, balanced accuracy `0.927356` y F1 macro `0.932685`.
+- Las metricas MLP existentes se mantienen como comparativa: accuracy `0.951751`, balanced
+  accuracy `0.946714` y F1 macro `0.941432`.
+
+## Registro 2026-05-18-001
+
+### Prompt recibido
+
+Se solicita incluir en `.env` las credenciales de Airflow para iniciar sesion usando los valores
+definidos en `docker-compose.yml`, asegurar que Docker levante Airflow y toda la aplicacion por
+defecto, y registrar el prompt de forma profesional en el diario de desarrollo asistido por IA.
+
+### Modelo utilizado
+
+- Herramienta: GitHub Copilot.
+- Modelo: GPT-5.2-Codex.
+- Uso: ajuste de `.env`, actualizacion de Compose para arranque completo y documentacion.
+
+### Interpretacion tecnica
+
+Se interpreta que el equipo quiere un arranque simple del stack completo sin perfiles, y que el
+login de Airflow debe quedar centralizado en variables de entorno para evitar credenciales hardcode.
+
+### Resultado generado
+
+- Se agregan `APACHE_AIRFLOW_USERNAME` y `APACHE_AIRFLOW_PASSWORD` en `.env` con los valores por
+  defecto definidos en Compose.
+- Se eliminan los perfiles de `app` y `mongo` para que `docker compose up` levante toda la
+  aplicacion junto con Airflow.
+- Se registra el cambio en el diario de IA.
+
+### Decisiones tomadas
+
+- Reutilizar los valores por defecto de Compose en `.env` para mantener un unico origen de verdad.
+- Mantener credenciales de ejemplo para entorno local y dejar la actualizacion real al equipo.
+- Levantar el stack completo sin perfiles para simplificar la ejecucion.
+
+### Casos donde la IA acerto
+
+- Centralizo el login de Airflow en `.env` y evito tocar codigo de DAG o imagenes.
+- Hizo que el stack completo arranque con un solo comando.
+- Mantuvo el aislamiento entre servicios sin romper dependencias existentes.
+
+### Casos que requieren revision humana
+
+- Sustituir las credenciales de ejemplo si el entorno no es local.
+- Confirmar que `.env` no se suba al repositorio.
+- Ejecutar `docker compose up --build` y validar el login en la UI de Airflow.
+
+### Impacto estimado en productividad
+
+El ajuste reduce friccion para levantar todo el entorno y agiliza las pruebas del portal y la
+orquestacion en Airflow desde un unico flujo.

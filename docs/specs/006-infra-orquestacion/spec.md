@@ -55,6 +55,27 @@ Como equipo de operaciones, necesito visibilidad del estado y los errores de cad
 
 ---
 
+### User Story 4 - Reentrenamiento automatizado del modelo (Priority: P2)
+
+Como equipo de datos, quiero que tras procesar nuevas radiografias se reentrenen los modelos MLP y
+CNN usados por la inferencia y la evaluacion, para que el sistema incorpore datos recientes sin
+ejecutar el entrenamiento a mano.
+
+**Why this priority**: Si entran nuevas imagenes y el modelo no se actualiza, la API puede quedarse
+sirviendo una version antigua que no refleja el dataset procesado.
+
+**Independent Test**: Se puede validar forzando una corrida del DAG y comprobando que, tras el
+analisis, se generan artefactos actualizados de los modelos con metricas.
+
+**Acceptance Scenarios**:
+
+1. **Given** el pipeline finaliza correctamente y existe un manifest limpio, **When** continua el
+   DAG, **Then** se entrenan MLP y CNN y se escriben artefactos de inferencia y metricas.
+2. **Given** el entrenamiento falla, **When** ocurre el fallo, **Then** el DAG marca la tarea de
+   entrenamiento como fallida y no oculta el error operativo.
+
+---
+
 ### Edge Cases
 
 - El dataset raiz no existe o esta vacio.
@@ -62,6 +83,7 @@ Como equipo de operaciones, necesito visibilidad del estado y los errores de cad
 - El almacenamiento de salida esta lleno y no permite escribir artefactos.
 - Ocurre un cambio horario y se evita ejecutar mas de una corrida diaria.
 - Hay una ejecucion en curso cuando se dispara un nuevo intento.
+- El entrenamiento falla aunque el procesado de datos haya terminado correctamente.
 
 ## Requirements *(mandatory)*
 
@@ -76,6 +98,9 @@ Como equipo de operaciones, necesito visibilidad del estado y los errores de cad
 - **FR-007**: El sistema MUST persistir logs y resultados de ejecucion para consulta posterior tras reinicios.
 - **FR-008**: El sistema MUST exponer estado de salud para los componentes clave y detectar cuando no estan listos.
 - **FR-009**: El sistema MUST garantizar que los artefactos procesados (manifiestos y reportes) queden accesibles para el resto del sistema al finalizar cada corrida.
+- **FR-010**: El sistema MUST reentrenar los modelos MLP y CNN de radiografias despues de completar el analisis del dataset cuando el DAG se ejecute correctamente.
+- **FR-011**: El reentrenamiento MUST generar artefactos de modelo, metricas y matriz de confusion para trazabilidad.
+- **FR-012**: Los servicios de Airflow MUST reutilizar una unica imagen de contenedor del proyecto para evitar builds duplicados de la misma runtime.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -83,6 +108,7 @@ Como equipo de operaciones, necesito visibilidad del estado y los errores de cad
 - **EjecucionPipeline**: Corrida programada con fecha, estado, intentos, duracion y resultados por fase.
 - **FasePipeline**: Etapa del flujo (ingesta, limpieza, transformacion, analisis) con resultado individual.
 - **ArtefactoProcesado**: Salidas generadas por el pipeline (manifiestos y reportes de analisis).
+- **ArtefactoModelo**: Salidas generadas por el entrenamiento del modelo, incluyendo modelo, metricas y matriz de confusion.
 - **ConfiguracionEntorno**: Conjunto de variables y secretos necesarios para operar el sistema.
 - **RegistroOperativo**: Eventos y logs asociados a ejecuciones y estado de servicios.
 

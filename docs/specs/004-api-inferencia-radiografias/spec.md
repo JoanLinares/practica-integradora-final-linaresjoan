@@ -25,6 +25,21 @@ Como integrador clinico, quiero solicitar la inferencia de una radiografia de to
 
 ---
 
+### User Story 1.1 - Subir una imagen para inferencia (Priority: P1)
+
+Como operador clinico, quiero subir una imagen de radiografia directamente para recibir la clasificacion sin depender de rutas locales, de modo que el flujo sea usable desde el portal web.
+
+**Why this priority**: El portal web requiere una via simple para ejecutar inferencias sin exponer rutas locales.
+
+**Independent Test**: Se puede probar subiendo una imagen valida y verificando que la API devuelve la clasificacion.
+
+**Acceptance Scenarios**:
+
+1. **Given** una imagen valida, **When** se sube a la API, **Then** se devuelve una clasificacion con sus probabilidades.
+2. **Given** una imagen invalida o vacia, **When** se intenta subir, **Then** se devuelve un error claro y no se procesa la solicitud.
+
+---
+
 ### User Story 2 - Verificar salud del servicio (Priority: P2)
 
 Como operador de TI, quiero consultar endpoints de salud para conocer el estado general del servicio y el estado de sus dependencias criticas, de modo que pueda actuar ante degradaciones.
@@ -54,12 +69,35 @@ Como integrador, quiero consultar un endpoint de informacion para conocer versio
 
 ---
 
+### User Story 4 - Inferencia con contexto clinico opcional (Priority: P2)
+
+Como operador clinico, quiero enviar junto a la radiografia datos del formulario del paciente para
+que el sistema priorice la revision y explique factores de contexto, manteniendo separada la
+prediccion de imagen del juicio clinico final.
+
+**Why this priority**: El formulario contiene edad, riesgo y condiciones que ayudan al triaje, pero
+no deben forzar una clase radiologica sin evidencia de imagen.
+
+**Independent Test**: Se puede probar enviando una imagen con contexto de alto riesgo y verificando
+que la respuesta incluye prioridad clinica y advertencia de soporte a decision.
+
+**Acceptance Scenarios**:
+
+1. **Given** una radiografia y contexto clinico de alto riesgo, **When** se solicita la inferencia,
+   **Then** se devuelve la clase de imagen y una prioridad clinica ajustada por el formulario.
+2. **Given** probabilidades cercanas entre PNEUMONIA y COVID19, **When** se devuelve la respuesta,
+   **Then** el sistema indica que debe revisarse el diferencial clinico.
+
+---
+
 ### Edge Cases
 
 - Que ocurre si la referencia apunta a una imagen inexistente o inaccesible?
 - Como se responde cuando la imagen no corresponde a una radiografia de torax valida?
 - Que ocurre si los artefactos de inferencia no estan disponibles temporalmente?
 - Como se reporta la salud cuando hay una degradacion parcial en dependencias de datos?
+- Como se evita que el contexto del formulario sobrescriba la prediccion de imagen como si fuese un
+  diagnostico final?
 
 ## Requirements *(mandatory)*
 
@@ -73,6 +111,9 @@ Como integrador, quiero consultar un endpoint de informacion para conocer versio
 - **FR-006**: El sistema DEBE indicar indisponibilidad temporal cuando la inferencia no pueda ejecutarse por falta de artefactos.
 - **FR-007**: El sistema DEBE exponer un endpoint de informacion con version, endpoints disponibles y clases soportadas.
 - **FR-008**: El sistema DEBE entregar respuestas en un formato estructurado y consistente para salud, informacion e inferencia.
+- **FR-009**: El sistema DEBE aceptar carga directa de imagenes para inferencia cuando el flujo clinico lo requiera.
+- **FR-010**: El sistema DEBE aceptar contexto clinico opcional del formulario para devolver una prioridad de revision y factores explicativos separados de la prediccion de imagen.
+- **FR-011**: El sistema DEBE mantener la advertencia de soporte a decision cuando combine imagen y contexto clinico.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -95,4 +136,4 @@ Como integrador, quiero consultar un endpoint de informacion para conocer versio
 - El control de acceso se apoya en los mecanismos existentes del entorno hospitalario.
 - Las referencias de imagen apuntan a radiografias accesibles para el servicio.
 - Los artefactos de inferencia ya estan entrenados y disponibles en el entorno.
-- La version inicial no contempla carga directa de archivos; solo referencias de imagen.
+- La API acepta referencias de imagen y carga directa cuando el canal de uso lo requiere.

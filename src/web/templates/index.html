@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{ project_name }} | Portal Clinico</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="site-header">
+        <div class="brand">
+          <span class="brand-mark">HS</span>
+          <div>
+            <p class="brand-title">{{ project_name }}</p>
+            <p class="brand-subtitle">Portal clinico de soporte a decision</p>
+          </div>
+        </div>
+        <nav class="site-nav">
+          <a href="#admin">Administracion</a>
+          <a href="#insights">Historial</a>
+        </nav>
+      </header>
+
+      <main>
+        <section class="hero reveal" style="--delay: 0.05s">
+          <div class="hero-content">
+            <h1>Soporte inteligente para equipos clinicos</h1>
+            <p>
+              Gestiona pacientes, carga radiografias de torax y consulta resultados del modelo
+              de IA. Este portal esta pensado como soporte a decision y no reemplaza
+              el diagnostico medico final.
+            </p>
+            <div class="hero-actions">
+              <button class="primary" data-scroll="#admin">Registrar paciente</button>
+              <button class="ghost" data-scroll="#insights">Ver historial</button>
+            </div>
+          </div>
+          <div class="hero-panels">
+            <div class="stat-card">
+              <p class="stat-label">Pacientes registrados</p>
+              <h2 id="patientsCount">0</h2>
+              <p class="stat-meta">Altas reales del equipo clinico</p>
+            </div>
+            <div class="stat-card">
+              <p class="stat-label">Inferencias recientes</p>
+              <h2 id="inferenceCount">0</h2>
+              <p class="stat-meta">Ultimas ejecuciones del modelo</p>
+            </div>
+            <div class="stat-card">
+              <p class="stat-label">Estado del sistema</p>
+              <h2 id="healthStatus">Verificando</h2>
+              <p class="stat-meta" id="healthMeta">NeonDB y MongoDB</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="notice reveal" style="--delay: 0.1s">
+          <div>
+            <h3>Advertencia clinica</h3>
+            <p>
+              Los resultados son solo una ayuda para el triaje. Siempre se requiere validacion
+              clinica y revision humana antes de tomar decisiones finales.
+            </p>
+          </div>
+          <div class="pill">Soporte a decision</div>
+        </section>
+
+        <section id="admin" class="panel reveal" style="--delay: 0.15s">
+          <div class="panel-header">
+            <div>
+              <h2>Administracion de pacientes</h2>
+              <p>Registra pacientes y adjunta una radiografia cuando quieras lanzar el modelo.</p>
+            </div>
+            <div class="panel-actions">
+              <button class="ghost" id="refreshPatients">Actualizar lista</button>
+            </div>
+          </div>
+          <div class="panel-grid">
+            <div class="panel-block">
+              <h3>Listado de pacientes</h3>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>Nombre</th>
+                      <th>Edad</th>
+                      <th>Sospecha IA</th>
+                      <th>Prioridad</th>
+                      <th>Riesgo</th>
+                      <th>Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody id="patientsTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="panel-block form-block">
+              <h3 id="patientFormTitle">Registrar paciente</h3>
+              <form id="patientForm" enctype="multipart/form-data">
+                <div class="form-row">
+                  <label>
+                    Nombre completo
+                    <input type="text" name="full_name" placeholder="Nombre y apellido" required />
+                  </label>
+                </div>
+                <div class="form-row split">
+                  <label>
+                    Edad
+                    <input type="number" name="age" min="0" max="120" placeholder="Edad" />
+                  </label>
+                  <label>
+                    Sexo
+                    <select name="sex">
+                      <option value="">Sin especificar</option>
+                      <option value="F">Femenino</option>
+                      <option value="M">Masculino</option>
+                      <option value="Otro">Otro</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="form-row">
+                  <label>
+                    Condiciones clinicas
+                    <input type="text" name="conditions" placeholder="Ej: hipertension, asma" />
+                  </label>
+                </div>
+                <div class="form-row split">
+                  <label>
+                    Nivel de riesgo
+                    <select name="risk_level">
+                      <option value="baja">Baja</option>
+                      <option value="media" selected>Media</option>
+                      <option value="alta">Alta</option>
+                    </select>
+                  </label>
+                  <label>
+                    Observaciones
+                    <input type="text" name="notes" placeholder="Notas clinicas" />
+                  </label>
+                </div>
+                <div class="form-row">
+                  <label>
+                    Radiografia de torax
+                    <input type="file" id="patientImage" name="image" accept=".png,.jpg,.jpeg" />
+                  </label>
+                </div>
+                <div class="upload-preview" id="patientImagePreview">
+                  <p>Vista previa de imagen</p>
+                  <img alt="preview" />
+                </div>
+                <p class="form-meta" id="patientInferenceStatus">Puedes guardar el paciente sin imagen o adjuntar una radiografia para inferencia.</p>
+                <div class="form-actions">
+                  <button type="submit" class="primary" id="patientFormSubmit">Guardar paciente</button>
+                  <button type="button" class="ghost" id="patientFormReset">Cancelar</button>
+                </div>
+              </form>
+              <h3>Resultado del modelo</h3>
+              <div class="result-card" id="inferenceResult">
+                <p class="result-label">Esperando nueva inferencia</p>
+                <h4>Sin resultados</h4>
+                <p class="result-meta">Adjunta una radiografia al paciente para generar el analisis.</p>
+                <p class="result-meta">La prioridad se ajustara con edad, riesgo, condiciones y observaciones.</p>
+                <div class="probabilities" id="probabilities"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="insights" class="panel reveal" style="--delay: 0.25s">
+          <div class="panel-header">
+            <div>
+              <h2>Historial de inferencias</h2>
+              <p>Consulta los analisis recientes del modelo y la fecha del ultimo resultado.</p>
+            </div>
+            <div class="panel-actions">
+              <button class="ghost" id="refreshInferences">Actualizar historial</button>
+            </div>
+          </div>
+          <div class="panel-grid">
+            <div class="panel-block">
+              <h3>Inferencias recientes</h3>
+              <ul class="history-list" id="inferenceHistory"></ul>
+            </div>
+            <div class="panel-block">
+              <h3>Ultima ejecucion</h3>
+              <div class="stat-card wide">
+                <p class="stat-label">Ultima inferencia registrada</p>
+                <h2 id="lastInference">Sin datos</h2>
+                <p class="stat-meta">Actualiza el historial para refrescar el panel.</p>
+              </div>
+              <div class="stat-card wide">
+                <p class="stat-label">Ultimo paciente actualizado</p>
+                <h2 id="lastPatient">Sin datos</h2>
+                <p class="stat-meta">Relacionado con administracion clinica.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div id="toast" class="toast">Listo</div>
+    <script src="{{ url_for('static', filename='app.js') }}"></script>
+  </body>
+</html>

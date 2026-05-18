@@ -19,10 +19,11 @@ from sklearn.metrics import (
     confusion_matrix,
     f1_score,
 )
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import StratifiedKFold, cross_validate, train_test_split
 from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
+from sklearn.utils.class_weight import compute_class_weight
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -32,7 +33,9 @@ if str(PROJECT_ROOT) not in sys.path:
 from ml.models.label_encoded_classifier import LabelEncodedClassifier
 from ml.models.radiography_classifier import (
     LABELS,
+    OUT_OF_SCOPE_LABEL,
     extract_image_features,
+    extract_image_profile,
     project_relative_ref,
     resolve_project_path,
 )
@@ -97,6 +100,159 @@ def _extract_dataset(
     )
 
 
+def _safe_cv_folds(labels: np.ndarray, requested: int) -> tuple[int, str | None]:
+    if requested <= 1:
+        return 0, "cv_folds_disabled"
+    _, counts = np.unique(labels, return_counts=True)
+    if counts.size == 0:
+        return 0, "cv_folds_no_labels"
+    min_count = int(counts.min())
+    folds = min(requested, min_count)
+    if folds < 2:
+        return 0, "cv_folds_insufficient_class_samples"
+    return folds, None
+
+
+def _summarize_cv_scores(values: np.ndarray) -> dict[str, float]:
+    return {
+        "mean": round(float(np.mean(values)), 6),
+        "std": round(float(np.std(values)), 6),
+    }
+
+
+def _cross_validate_sklearn(
+    model: Pipeline,
+    x_train: np.ndarray,
+    y_train: np.ndarray,
+    cv_folds: int,
+    random_state: int,
+) -> dict[str, object]:
+    folds_used, reason = _safe_cv_folds(y_train, cv_folds)
+    summary: dict[str, object] = {
+        "folds_requested": int(cv_folds),
+        "folds_used": int(folds_used),
+    }
+    if folds_used < 2:
+        summary["status"] = "skipped"
+        summary["reason"] = reason
+        return summary
+
+    cv = StratifiedKFold(
+        n_splits=folds_used,
+        shuffle=True,
+        random_state=random_state,
+    )
+    scoring = {
+        "accuracy": "accuracy",
+        "balanced_accuracy": "balanced_accuracy",
+        "f1_macro": "f1_macro",
+        "f1_weighted": "f1_weighted",
+    }
+    try:
+        scores = cross_validate(
+            model,
+            x_train,
+            y_train,
+            cv=cv,
+            scoring=scoring,
+            n_jobs=1,
+        )
+    except Exception as exc:
+        summary["status"] = "failed"
+        summary["reason"] = exc.__class__.__name__
+        return summary
+
+    summary["status"] = "completed"
+    summary["metrics"] = {
+        "accuracy": _summarize_cv_scores(scores["test_accuracy"]),
+        "balanced_accuracy": _summarize_cv_scores(scores["test_balanced_accuracy"]),
+        "f1_macro": _summarize_cv_scores(scores["test_f1_macro"]),
+        "f1_weighted": _summarize_cv_scores(scores["test_f1_weighted"]),
+    }
+    return summary
+
+
+def _sample_weights_for_labels(labels: np.ndarray) -> np.ndarray:
+    classes = np.unique(labels)
+    weights = compute_class_weight("balanced", classes=classes, y=labels)
+    weight_by_class = {label: weight for label, weight in zip(classes, weights, strict=True)}
+    return np.asarray([weight_by_class[label] for label in labels], dtype=np.float32)
+
+
+def _class_weight_dict(label_ids: np.ndarray) -> dict[int, float]:
+    classes = np.unique(label_ids)
+    weights = compute_class_weight("balanced", classes=classes, y=label_ids)
+    return {int(label): float(weight) for label, weight in zip(classes, weights, strict=True)}
+
+
+def _build_decision_policy(
+    train_dataframe: pd.DataFrame,
+    profile_size: tuple[int, int] = (64, 64),
+) -> dict[str, object]:
+    profiles: list[np.ndarray] = []
+    labels: list[str] = []
+    skipped: list[str] = []
+
+    for row in train_dataframe.itertuples(index=False):
+        image_path = Path(str(row.source_path))
+        try:
+            profiles.append(extract_image_profile(image_path, image_size=profile_size))
+            labels.append(str(row.raw_label))
+        except Exception as exc:
+            skipped.append(f"{image_path}: {exc.__class__.__name__}")
+
+    policy: dict[str, object] = {
+        "version": 1,
+        "enabled": True,
+        "out_of_scope_label": OUT_OF_SCOPE_LABEL,
+        "normal_min_confidence": 0.5,
+        "pathology_min_confidence": {
+            "PNEUMONIA": 0.65,
+            "COVID19": 0.75,
+        },
+        "pathology_min_margin": 0.12,
+        "normal_low_confidence_abnormal_signal": 0.35,
+    }
+    if not profiles:
+        policy["profile_calibration"] = None
+        policy["profile_calibration_status"] = "skipped_no_profiles"
+        return policy
+
+    profile_matrix = np.vstack(profiles).astype(np.float32)
+    feature_mean = profile_matrix.mean(axis=0)
+    feature_scale = profile_matrix.std(axis=0)
+    feature_scale = np.where(feature_scale <= 1e-6, 1.0, feature_scale)
+    profile_z = (profile_matrix - feature_mean) / feature_scale
+    label_array = np.asarray(labels)
+
+    classes: dict[str, object] = {}
+    for label in LABELS:
+        mask = label_array == label
+        if not mask.any():
+            continue
+        class_profiles = profile_z[mask]
+        centroid = class_profiles.mean(axis=0)
+        distances = np.linalg.norm(class_profiles - centroid, axis=1)
+        threshold = float(np.quantile(distances, 0.975))
+        classes[label] = {
+            "centroid": [round(float(value), 6) for value in centroid],
+            "distance_threshold": round(max(threshold, 1e-6), 6),
+            "distance_mean": round(float(distances.mean()), 6),
+            "distance_std": round(float(distances.std()), 6),
+            "samples": int(mask.sum()),
+        }
+
+    policy["profile_calibration"] = {
+        "status": "completed",
+        "image_size": list(profile_size),
+        "feature_mean": [round(float(value), 6) for value in feature_mean],
+        "feature_scale": [round(float(value), 6) for value in feature_scale],
+        "classes": classes,
+        "skipped_images": int(len(skipped)),
+    }
+    return policy
+
+
 def _build_model(random_state: int, model_kind: str) -> Pipeline:
     if model_kind == "mlp":
         classifier = LabelEncodedClassifier(
@@ -141,7 +297,7 @@ def _build_model(random_state: int, model_kind: str) -> Pipeline:
 
 def _fit_model(model: Pipeline, x_train: np.ndarray, y_train: np.ndarray, model_kind: str) -> None:
     if model_kind == "mlp":
-        model.fit(x_train, y_train)
+        model.fit(x_train, y_train, classifier__sample_weight=_sample_weights_for_labels(y_train))
         return
 
     model.fit(x_train, y_train)
@@ -187,6 +343,32 @@ def _write_model_card(
         if metrics["model_kind"] == "cnn"
         else "escala de grises"
     )
+    cross_validation = metrics.get("cross_validation", {})
+    cv_section = "No disponible."
+    if isinstance(cross_validation, dict):
+        status = cross_validation.get("status")
+        if status == "completed":
+            cv_metrics = cross_validation.get("metrics", {})
+            lines: list[str] = []
+            for key, label in (
+                ("accuracy", "Accuracy"),
+                ("balanced_accuracy", "Balanced accuracy"),
+                ("f1_macro", "F1 macro"),
+                ("f1_weighted", "F1 weighted"),
+            ):
+                metric = cv_metrics.get(key) if isinstance(cv_metrics, dict) else None
+                if isinstance(metric, dict):
+                    lines.append(
+                        f"- {label}: `{metric.get('mean')}` +/- `{metric.get('std')}`."
+                    )
+            if lines:
+                cv_section = "\n".join(lines)
+        elif status == "skipped":
+            reason = cross_validation.get("reason", "no disponible")
+            cv_section = f"Validacion cruzada no disponible ({reason})."
+        elif status == "failed":
+            reason = cross_validation.get("reason", "error")
+            cv_section = f"Validacion cruzada fallo ({reason})."
     content = f"""# Modelo de IA: clasificador de radiografias
 
 ## Problema resuelto
@@ -209,6 +391,8 @@ se mantiene como comparativa ligera y fallback operativo.
 - Color: {color_mode}.
 - Escalado de pixeles: rango `0..1`.
 - Particion: entrenamiento con `train` y evaluacion con `test`.
+- Politica de decision: las clases patologicas requieren confianza y separacion suficientes; si la
+  evidencia no alcanza el umbral se devuelve `ANOMALIA_NO_CUBIERTA`.
 
 ## Resultados
 
@@ -217,11 +401,16 @@ se mantiene como comparativa ligera y fallback operativo.
 - F1 macro: `{metrics["f1_macro"]}`.
 - F1 weighted: `{metrics["f1_weighted"]}`.
 
+## Validacion cruzada
+
+{cv_section}
+
 ## Limitaciones
 
 El modelo no sustituye una validacion clinica. Para produccion sanitaria seria recomendable
 compararlo con una CNN o transfer learning, revisar sesgos del dataset y realizar validacion
-externa con datos hospitalarios reales.
+externa con datos hospitalarios reales. La salida `ANOMALIA_NO_CUBIERTA` no diagnostica cancer ni
+otras patologias; solo evita forzar COVID19/PNEUMONIA cuando el modelo no tiene evidencia fiable.
 """
     path.write_text(content, encoding="utf-8")
 
@@ -303,6 +492,119 @@ def _build_cnn_model(image_size: tuple[int, int], class_count: int):
     return model
 
 
+def _cross_validate_cnn(
+    dataframe: pd.DataFrame,
+    image_size: tuple[int, int],
+    batch_size: int,
+    random_state: int,
+    epochs: int,
+    cv_folds: int,
+) -> dict[str, object]:
+    from tensorflow import keras
+
+    folds_used, reason = _safe_cv_folds(dataframe["raw_label"].to_numpy(), cv_folds)
+    summary: dict[str, object] = {
+        "folds_requested": int(cv_folds),
+        "folds_used": int(folds_used),
+        "epochs": int(epochs),
+        "batch_size": int(batch_size),
+    }
+    if folds_used < 2:
+        summary["status"] = "skipped"
+        summary["reason"] = reason
+        return summary
+
+    label_to_id = {label: index for index, label in enumerate(LABELS)}
+    id_to_label = {index: label for label, index in label_to_id.items()}
+
+    def paths_and_ids(subset: pd.DataFrame) -> tuple[list[str], np.ndarray]:
+        paths = [str(resolve_project_path(value)) for value in subset["source_path"]]
+        label_ids = np.asarray([label_to_id[label] for label in subset["raw_label"]], dtype=np.int32)
+        return paths, label_ids
+
+    metrics_stack: dict[str, list[float]] = {
+        "accuracy": [],
+        "balanced_accuracy": [],
+        "f1_macro": [],
+        "f1_weighted": [],
+    }
+
+    cv = StratifiedKFold(
+        n_splits=folds_used,
+        shuffle=True,
+        random_state=random_state,
+    )
+    try:
+        for fold_index, (train_idx, val_idx) in enumerate(
+            cv.split(dataframe, dataframe["raw_label"]),
+            start=1,
+        ):
+            fold_train = dataframe.iloc[train_idx]
+            fold_val = dataframe.iloc[val_idx]
+
+            train_paths, train_label_ids = paths_and_ids(fold_train)
+            val_paths, val_label_ids = paths_and_ids(fold_val)
+
+            train_dataset = _make_cnn_dataset(
+                train_paths,
+                train_label_ids,
+                image_size,
+                batch_size,
+                shuffle=True,
+                random_state=random_state + fold_index,
+            )
+            val_dataset = _make_cnn_dataset(
+                val_paths,
+                val_label_ids,
+                image_size,
+                batch_size,
+                shuffle=False,
+                random_state=random_state + fold_index,
+            )
+
+            model = _build_cnn_model(image_size=image_size, class_count=len(LABELS))
+            early_stop = keras.callbacks.EarlyStopping(
+                monitor="val_loss",
+                patience=5,
+                restore_best_weights=True,
+            )
+            class_weight = _class_weight_dict(train_label_ids)
+            model.fit(
+                train_dataset,
+                validation_data=val_dataset,
+                epochs=epochs,
+                callbacks=[early_stop],
+                class_weight=class_weight,
+                verbose=0,
+            )
+
+            predicted_probabilities = model.predict(val_dataset, verbose=0)
+            predicted_ids = np.argmax(predicted_probabilities, axis=1)
+            y_val = np.asarray([id_to_label[int(label_id)] for label_id in val_label_ids])
+            predictions = np.asarray([id_to_label[int(label_id)] for label_id in predicted_ids])
+
+            metrics_stack["accuracy"].append(float(accuracy_score(y_val, predictions)))
+            metrics_stack["balanced_accuracy"].append(
+                float(balanced_accuracy_score(y_val, predictions))
+            )
+            metrics_stack["f1_macro"].append(float(f1_score(y_val, predictions, average="macro")))
+            metrics_stack["f1_weighted"].append(
+                float(f1_score(y_val, predictions, average="weighted"))
+            )
+    except Exception as exc:
+        summary["status"] = "failed"
+        summary["reason"] = exc.__class__.__name__
+        return summary
+
+    summary["status"] = "completed"
+    summary["metrics"] = {
+        key: _summarize_cv_scores(np.asarray(values))
+        for key, values in metrics_stack.items()
+        if values
+    }
+    return summary
+
+
 def _train_cnn_model(
     dataframe: pd.DataFrame,
     output_dir: Path,
@@ -310,10 +612,20 @@ def _train_cnn_model(
     random_state: int,
     epochs: int,
     batch_size: int,
+    cv_folds: int,
 ) -> dict[str, object]:
     from tensorflow import keras
 
     train_dataframe, test_dataframe = _split_manifest_dataframe(dataframe)
+    decision_policy = _build_decision_policy(train_dataframe)
+    cross_validation = _cross_validate_cnn(
+        train_dataframe,
+        image_size=image_size,
+        batch_size=batch_size,
+        random_state=random_state,
+        epochs=epochs,
+        cv_folds=cv_folds,
+    )
     train_dataframe, validation_dataframe = train_test_split(
         train_dataframe,
         test_size=0.15,
@@ -364,12 +676,14 @@ def _train_cnn_model(
         patience=5,
         restore_best_weights=True,
     )
+    class_weight = _class_weight_dict(train_label_ids)
     print(f"[train] fitting CNN with {len(train_paths)} training images")
     history = model.fit(
         train_dataset,
         validation_data=validation_dataset,
         epochs=epochs,
         callbacks=[early_stop],
+        class_weight=class_weight,
         verbose=1,
     )
 
@@ -408,6 +722,8 @@ def _train_cnn_model(
         "balanced_accuracy": round(float(balanced_accuracy_score(y_test, predictions)), 6),
         "f1_macro": round(float(f1_score(y_test, predictions, average="macro")), 6),
         "f1_weighted": round(float(f1_score(y_test, predictions, average="weighted")), 6),
+        "cross_validation": cross_validation,
+        "decision_policy": decision_policy,
         "history": {
             key: [round(float(value), 6) for value in values]
             for key, values in history.history.items()
@@ -451,6 +767,7 @@ def train_model(
     model_kind: str = "mlp",
     epochs: int = 30,
     batch_size: int = 32,
+    cv_folds: int = 5,
 ) -> dict[str, object]:
     dataframe = _load_manifest(manifest_path)
     if model_kind == "cnn":
@@ -461,6 +778,7 @@ def train_model(
             random_state=random_state,
             epochs=epochs,
             batch_size=batch_size,
+            cv_folds=cv_folds,
         )
 
     features, labels, splits, skipped = _extract_dataset(dataframe, image_size=image_size)
@@ -472,6 +790,16 @@ def train_model(
 
     x_train, y_train = features[train_mask], labels[train_mask]
     x_test, y_test = features[test_mask], labels[test_mask]
+    train_dataframe = dataframe.iloc[np.where(train_mask)[0]]
+    decision_policy = _build_decision_policy(train_dataframe)
+
+    cross_validation = _cross_validate_sklearn(
+        _build_model(random_state=random_state, model_kind=model_kind),
+        x_train,
+        y_train,
+        cv_folds=cv_folds,
+        random_state=random_state,
+    )
 
     model = _build_model(random_state=random_state, model_kind=model_kind)
     print(f"[train] fitting model with {len(y_train)} training images")
@@ -503,6 +831,8 @@ def train_model(
         "balanced_accuracy": round(float(balanced_accuracy_score(y_test, predictions)), 6),
         "f1_macro": round(float(f1_score(y_test, predictions, average="macro")), 6),
         "f1_weighted": round(float(f1_score(y_test, predictions, average="weighted")), 6),
+        "cross_validation": cross_validation,
+        "decision_policy": decision_policy,
         "classification_report": report,
     }
 
@@ -518,6 +848,7 @@ def train_model(
         "image_size": image_size,
         "trained_at": metrics["generated_at"],
         "metrics": metrics,
+        "decision_policy": decision_policy,
     }
     with model_path.open("wb") as file:
         pickle.dump(bundle, file)
@@ -543,6 +874,7 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     parser.add_argument("--image-size", type=int, default=64)
     parser.add_argument("--random-state", type=int, default=42)
+    parser.add_argument("--cv-folds", type=int, default=5)
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument(
@@ -564,6 +896,7 @@ def main() -> None:
         model_kind=args.model_kind,
         epochs=args.epochs,
         batch_size=args.batch_size,
+        cv_folds=args.cv_folds,
     )
     print(json.dumps(metrics, ensure_ascii=True, indent=2))
 

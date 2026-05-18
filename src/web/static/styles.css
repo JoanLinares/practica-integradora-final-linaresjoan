@@ -426,6 +426,15 @@ textarea {
   font-size: 12px;
 }
 
+.out-of-scope-note {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(192, 57, 43, 0.1);
+  border: 1px solid rgba(192, 57, 43, 0.18);
+  color: #8f2e24;
+}
+
 .probabilities {
   margin-top: 16px;
   display: grid;

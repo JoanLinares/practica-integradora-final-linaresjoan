@@ -21,14 +21,23 @@ def create_inference_record(
     notes: str | None,
     clinical_support: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    support = clinical_support or {}
+    support = dict(clinical_support or {})
+    if inference.get("decision"):
+        support["model_decision"] = inference.get("decision")
+    if inference.get("candidate_prediction"):
+        support["candidate_prediction"] = inference.get("candidate_prediction")
+        support["candidate_confidence"] = inference.get("candidate_confidence")
     return {
         "id": f"INF-{uuid.uuid4().hex[:8].upper()}",
         "patient_id": patient_id,
         "image_ref": image_ref,
         "prediction": inference.get("prediction"),
+        "display_prediction": inference.get("display_prediction"),
         "confidence": inference.get("confidence"),
+        "candidate_prediction": inference.get("candidate_prediction"),
+        "candidate_confidence": inference.get("candidate_confidence"),
         "probabilities": inference.get("probabilities", {}),
+        "decision": inference.get("decision", {}),
         "clinical_priority": support.get("clinical_priority"),
         "clinical_support": support,
         "predicted_at": datetime.now(timezone.utc).isoformat(),

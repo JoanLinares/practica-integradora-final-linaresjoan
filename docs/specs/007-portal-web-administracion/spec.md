@@ -29,7 +29,7 @@ Como personal clinico, quiero registrar y actualizar pacientes con sus datos adm
 
 ### User Story 2 - Ejecutar inferencia con una radiografia (Priority: P1)
 
-Como operador clinico, quiero que la radiografia del paciente se analice con el modelo (NORMAL, PNEUMONIA, COVID19) y que los datos del formulario modulen la prioridad de revision, para apoyar el triaje sin reemplazar el diagnostico medico.
+Como operador clinico, quiero que la radiografia del paciente se analice con el modelo (NORMAL, PNEUMONIA, COVID19 o anomalia no cubierta) y que los datos del formulario modulen la prioridad de revision, para apoyar el triaje sin reemplazar el diagnostico medico.
 
 **Why this priority**: La inferencia es el valor principal del sistema y habilita el flujo de soporte clinico.
 
@@ -74,7 +74,7 @@ Como responsable operativo, quiero revisar el estado del sistema y el historial 
 - **FR-001**: El portal DEBE mostrar un panel de administracion de pacientes con carga opcional de radiografia y un panel de seguimiento del historial de inferencias.
 - **FR-002**: El sistema DEBE permitir crear, actualizar y eliminar pacientes con datos administrativos, condiciones y riesgos clinicos, sin solicitar diagnostico o sospecha IA en el alta.
 - **FR-003**: El sistema DEBE aceptar la carga de radiografias desde el formulario de paciente para ejecutar inferencias con el modelo entrenado.
-- **FR-004**: El sistema DEBE devolver una clasificacion entre NORMAL, PNEUMONIA y COVID19 con probabilidades asociadas.
+- **FR-004**: El sistema DEBE devolver una clasificacion entre NORMAL, PNEUMONIA y COVID19, o `ANOMALIA_NO_CUBIERTA` cuando corresponda, con probabilidades asociadas.
 - **FR-005**: El sistema DEBE registrar un historial de inferencias con referencia al paciente cuando aplique y actualizar la sospecha IA del paciente con la clasificacion detectada por el modelo.
 - **FR-005a**: El sistema DEBE registrar la prioridad clinica de soporte derivada de la combinacion entre prediccion de imagen y datos del formulario.
 - **FR-006**: El portal DEBE mostrar el estado de salud del servicio y sus dependencias criticas.

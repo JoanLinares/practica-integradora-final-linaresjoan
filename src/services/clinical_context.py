@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from ml.models.radiography_classifier import DISPLAY_LABELS, OUT_OF_SCOPE_LABEL
+
 
 HIGH_RISK_TERMS = {
     "asma",
@@ -36,18 +38,28 @@ def build_clinical_support(
 
     context = _merge_context(patient, form_payload)
     predicted_label = str(prediction.get("prediction") or "")
+    display_label = str(
+        prediction.get("display_prediction")
+        or DISPLAY_LABELS.get(predicted_label, predicted_label)
+        or predicted_label
+    )
     confidence = _float_or_none(prediction.get("confidence"))
     probabilities = prediction.get("probabilities") or {}
+    decision = prediction.get("decision") if isinstance(prediction.get("decision"), dict) else {}
 
     score = 0
     factors: list[str] = []
 
     image_points = _image_priority_points(predicted_label, confidence)
     score += image_points
-    if predicted_label and predicted_label != "NORMAL":
-        factors.append(f"Imagen clasificada como {predicted_label}")
+    if predicted_label == OUT_OF_SCOPE_LABEL:
+        factors.append("Imagen marcada como anomalia no cubierta por el modelo")
+    elif predicted_label and predicted_label != "NORMAL":
+        factors.append(f"Imagen clasificada como {display_label}")
     elif predicted_label == "NORMAL":
-        factors.append("Imagen clasificada como NORMAL")
+        factors.append("Imagen clasificada como Normal")
+    if decision.get("status") == "review_required":
+        factors.append("NORMAL descartado por perfil de imagen; revisar con baja confianza")
 
     risk_level = str(context.get("risk_level") or "").lower()
     if risk_level == "alta":
@@ -78,7 +90,7 @@ def build_clinical_support(
 
     clinical_priority = _priority_from_score(score)
     recommendation = _recommendation(predicted_label, clinical_priority)
-    differential_note = _differential_note(predicted_label, probabilities, confidence)
+    differential_note = _differential_note(predicted_label, probabilities, confidence, decision)
     if differential_note:
         factors.append(differential_note)
 
@@ -88,6 +100,8 @@ def build_clinical_support(
         "recommendation": recommendation,
         "factors": factors,
         "image_prediction": predicted_label,
+        "image_prediction_display": display_label,
+        "decision_status": decision.get("status"),
         "warning": "Soporte a decision: requiere validacion clinica humana.",
     }
 
@@ -109,6 +123,8 @@ def _merge_context(
 def _image_priority_points(predicted_label: str, confidence: float | None) -> int:
     if predicted_label == "NORMAL":
         return 0
+    if predicted_label == OUT_OF_SCOPE_LABEL:
+        return 3
     if not predicted_label:
         return 0
     if confidence is None:
@@ -131,6 +147,8 @@ def _priority_from_score(score: int) -> str:
 def _recommendation(predicted_label: str, clinical_priority: str) -> str:
     if clinical_priority == "alta":
         return "Revision clinica prioritaria"
+    if predicted_label == OUT_OF_SCOPE_LABEL:
+        return "Revision medica recomendada por hallazgo fuera de clases entrenadas"
     if predicted_label and predicted_label != "NORMAL":
         return "Revision medica recomendada"
     return "Seguimiento clinico habitual"
@@ -140,7 +158,18 @@ def _differential_note(
     predicted_label: str,
     probabilities: dict[str, Any],
     confidence: float | None,
+    decision: dict[str, Any] | None = None,
 ) -> str | None:
+    if predicted_label == OUT_OF_SCOPE_LABEL:
+        candidate = ""
+        if isinstance(decision, dict):
+            candidate = str(decision.get("candidate_display_prediction") or "")
+        if candidate:
+            return (
+                f"Candidato descartado por baja evidencia: {candidate}; no diagnostica otras "
+                "patologias"
+            )
+        return "No diagnostica cancer u otras patologias; indica revision fuera de alcance"
     covid = _float_or_none(probabilities.get("COVID19"))
     pneumonia = _float_or_none(probabilities.get("PNEUMONIA"))
     if predicted_label == "COVID19" and covid is not None and pneumonia is not None:

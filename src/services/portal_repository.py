@@ -66,6 +66,18 @@ def _ensure_portal_schema(connection: Connection) -> None:
         text("ALTER TABLE portal.patients ADD COLUMN IF NOT EXISTS clinical_summary TEXT")
     )
     connection.execute(
+        text("ALTER TABLE portal.patients ADD COLUMN IF NOT EXISTS model_suspicion TEXT")
+    )
+    connection.execute(
+        text("ALTER TABLE portal.patients ADD COLUMN IF NOT EXISTS model_confidence DOUBLE PRECISION")
+    )
+    connection.execute(
+        text("ALTER TABLE portal.patients ADD COLUMN IF NOT EXISTS last_inference_at TIMESTAMPTZ")
+    )
+    connection.execute(
+        text("ALTER TABLE portal.patients ADD COLUMN IF NOT EXISTS last_prediction TEXT")
+    )
+    connection.execute(
         text("ALTER TABLE portal.inferences ADD COLUMN IF NOT EXISTS clinical_priority TEXT")
     )
     connection.execute(
@@ -213,6 +225,13 @@ def list_inferences(engine: Engine, limit: int | None = None) -> list[dict[str, 
 
 def save_inference_record(engine: Engine, record: dict[str, Any]) -> dict[str, Any]:
     ensure_portal_schema(engine)
+    prediction = _final_prediction(record)
+    confidence = _float_or_none(record.get("confidence"))
+    clinical_support = (
+        record.get("clinical_support", {})
+        if isinstance(record.get("clinical_support"), dict)
+        else {}
+    )
     with engine.begin() as connection:
         connection.execute(
             text(
@@ -231,9 +250,11 @@ def save_inference_record(engine: Engine, record: dict[str, Any]) -> dict[str, A
             ),
             {
                 **record,
+                "prediction": prediction,
+                "confidence": confidence,
                 "probabilities": json.dumps(record.get("probabilities", {}), ensure_ascii=True),
                 "clinical_support": json.dumps(
-                    record.get("clinical_support", {}),
+                    clinical_support,
                     ensure_ascii=True,
                 ),
             },
@@ -257,18 +278,26 @@ def save_inference_record(engine: Engine, record: dict[str, Any]) -> dict[str, A
                 ),
                 {
                     "patient_id": patient_id,
-                    "prediction": record.get("prediction"),
-                    "confidence": record.get("confidence"),
+                    "prediction": prediction,
+                    "confidence": confidence,
                     "clinical_priority": record.get("clinical_priority"),
-                    "clinical_summary": (
-                        record.get("clinical_support", {}).get("recommendation")
-                        if isinstance(record.get("clinical_support"), dict)
-                        else None
-                    ),
+                    "clinical_summary": clinical_support.get("recommendation"),
                     "predicted_at": record.get("predicted_at"),
                 },
             )
+    record["prediction"] = prediction
+    record["confidence"] = confidence
     return record
+
+
+def _final_prediction(record: dict[str, Any]) -> str | None:
+    prediction = record.get("prediction")
+    if prediction:
+        return str(prediction)
+    support = record.get("clinical_support")
+    if isinstance(support, dict) and support.get("image_prediction"):
+        return str(support["image_prediction"])
+    return None
 
 
 def _new_patient(payload: dict[str, Any]) -> dict[str, Any]:

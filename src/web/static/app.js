@@ -1,5 +1,12 @@
 const API_BASE = "/api/v1";
 
+const PREDICTION_LABELS = {
+  NORMAL: "Normal",
+  PNEUMONIA: "Neumonia",
+  COVID19: "COVID-19",
+  ANOMALIA_NO_CUBIERTA: "Anomalia no cubierta",
+};
+
 const elements = {
   patientsCount: document.getElementById("patientsCount"),
   inferenceCount: document.getElementById("inferenceCount"),
@@ -82,15 +89,23 @@ function formatClinicalPriority(value) {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
+function formatPredictionLabel(value, displayValue = "") {
+  if (displayValue) {
+    return displayValue;
+  }
+  return PREDICTION_LABELS[value] || value || "Sin etiqueta";
+}
+
 function formatModelSuspicion(patient) {
   const suspicion = patient.model_suspicion || patient.last_prediction;
   if (!suspicion) {
     return "Pendiente";
   }
+  const label = formatPredictionLabel(suspicion);
   if (typeof patient.model_confidence === "number") {
-    return `${suspicion} (${Math.round(patient.model_confidence * 100)}%)`;
+    return `${label} (${Math.round(patient.model_confidence * 100)}%)`;
   }
-  return suspicion;
+  return label;
 }
 
 function renderPatients() {
@@ -125,7 +140,7 @@ function renderStats() {
   elements.inferenceCount.textContent = state.inferences.length.toString();
   const lastInference = state.inferences[0];
   elements.lastInference.textContent = lastInference
-    ? `${lastInference.prediction || "Sin etiqueta"} | ${formatDate(lastInference.predicted_at)}`
+    ? `${formatPredictionLabel(lastInference.prediction)} | ${formatDate(lastInference.predicted_at)}`
     : "Sin datos";
   const lastPatient = state.patients[0];
   elements.lastPatient.textContent = lastPatient
@@ -150,7 +165,7 @@ function renderHistory() {
       ? ` | Prioridad ${formatClinicalPriority(record.clinical_priority)}`
       : "";
     item.innerHTML = `
-      <div class="history-title">${record.prediction || "Sin etiqueta"} | ${record.patient_id || "Paciente no asociado"}${priority}</div>
+      <div class="history-title">${formatPredictionLabel(record.prediction)} | ${record.patient_id || "Paciente no asociado"}${priority}</div>
       <div class="history-meta">${formatDate(record.predicted_at)} | ${record.image_ref || "Sin imagen"}</div>
     `;
     elements.inferenceHistory.appendChild(item);
@@ -172,7 +187,7 @@ function renderProbabilities(probabilities) {
     item.className = "probability";
     item.innerHTML = `
       <div class="probability-label">
-        <span>${label}</span>
+        <span>${formatPredictionLabel(label)}</span>
         <span>${percentage}%</span>
       </div>
       <div class="probability-bar">
@@ -184,16 +199,24 @@ function renderProbabilities(probabilities) {
 }
 
 function renderResult(inference) {
+  inference = normalizeInferenceForDisplay(inference);
   elements.inferenceResult.innerHTML = "";
   const title = document.createElement("p");
   title.className = "result-label";
   title.textContent = "Resultado del modelo";
   const heading = document.createElement("h4");
-  heading.textContent = inference?.prediction || "Sin resultados";
+  heading.textContent = formatPredictionLabel(
+    inference?.prediction,
+    inference?.display_prediction,
+  );
   const meta = document.createElement("p");
   meta.className = "result-meta";
   if (typeof inference?.confidence === "number") {
     meta.textContent = `Confianza estimada: ${Math.round(inference.confidence * 100)}%`;
+  } else if (typeof inference?.candidate_confidence === "number") {
+    meta.textContent =
+      `Candidato descartado: ${formatPredictionLabel(inference.candidate_prediction, inference.candidate_display_prediction)} ` +
+      `(${Math.round(inference.candidate_confidence * 100)}%)`;
   } else {
     meta.textContent = "Confianza no disponible";
   }
@@ -208,8 +231,61 @@ function renderResult(inference) {
   if (clinicalSupport) {
     elements.inferenceResult.appendChild(clinicalSupport);
   }
+  const decisionNote = renderDecisionNote(inference?.decision);
+  if (decisionNote) {
+    elements.inferenceResult.appendChild(decisionNote);
+  }
   elements.inferenceResult.appendChild(probabilities);
   renderProbabilities(inference?.probabilities || {});
+}
+
+function normalizeInferenceForDisplay(inference) {
+  if (!inference || inference.prediction !== "ANOMALIA_NO_CUBIERTA") {
+    return inference;
+  }
+  const top = topProbability(inference.probabilities || {});
+  if (!top || top.value <= 0) {
+    return inference;
+  }
+  const display = formatPredictionLabel(top.label);
+  return {
+    ...inference,
+    prediction: top.label,
+    display_prediction: display,
+    confidence: top.value,
+    decision: {
+      status: "accepted",
+      message: "Clase seleccionada por mayor probabilidad del modelo.",
+      reasons: [],
+    },
+    clinical_support: {
+      clinical_priority: top.label === "NORMAL" ? "baja" : "media",
+      recommendation:
+        top.label === "NORMAL"
+          ? "Seguimiento clinico habitual"
+          : "Revision medica recomendada",
+      factors: [`Imagen clasificada como ${display}`],
+    },
+  };
+}
+
+function topProbability(probabilities) {
+  return Object.entries(probabilities)
+    .filter(([label]) => Object.prototype.hasOwnProperty.call(PREDICTION_LABELS, label))
+    .map(([label, value]) => ({ label, value: Number(value) || 0 }))
+    .sort((left, right) => right.value - left.value)[0];
+}
+
+function renderDecisionNote(decision) {
+  if (!decision || !["out_of_scope", "review_required"].includes(decision.status)) {
+    return null;
+  }
+  const note = document.createElement("p");
+  note.className = "result-meta out-of-scope-note";
+  note.textContent =
+    decision.message ||
+    "La imagen queda fuera del alcance fiable del clasificador y requiere revision clinica.";
+  return note;
 }
 
 function renderClinicalSupport(support) {
@@ -322,6 +398,9 @@ async function handlePatientSubmit(event) {
       elements.patientInferenceStatus.textContent = "Ejecutando inferencia...";
       const inferencePayload = await submitPatientRadiography(patient.id, imageFile, payload);
       renderResult(inferencePayload.inference);
+      if (inferencePayload.patient) {
+        upsertPatient(inferencePayload.patient);
+      }
       await loadInferences();
       elements.patientInferenceStatus.textContent = "Paciente guardado e inferencia registrada.";
       showToast("Paciente guardado con resultado IA");
@@ -335,6 +414,17 @@ async function handlePatientSubmit(event) {
   } catch (error) {
     elements.patientInferenceStatus.textContent = `Error: ${error.message}`;
   }
+}
+
+function upsertPatient(patient) {
+  const index = state.patients.findIndex((item) => item.id === patient.id);
+  if (index >= 0) {
+    state.patients[index] = patient;
+  } else {
+    state.patients.unshift(patient);
+  }
+  renderPatients();
+  renderStats();
 }
 
 async function submitPatientRadiography(patientId, imageFile, context) {

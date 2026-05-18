@@ -184,6 +184,7 @@ def predict_radiography_upload():
     )
     try:
         save_inference_record(engine, record)
+        updated_patient = get_patient(engine, patient_id) if patient_id else None
     except SQLAlchemyError as exc:
         return _database_error(exc)
 
@@ -198,6 +199,7 @@ def predict_radiography_upload():
             "inference": inference_summary,
             "clinical_support": clinical_support,
             "record": record,
+            "patient": updated_patient,
         }
     )
 

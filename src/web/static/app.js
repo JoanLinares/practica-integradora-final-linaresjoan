@@ -398,6 +398,9 @@ async function handlePatientSubmit(event) {
       elements.patientInferenceStatus.textContent = "Ejecutando inferencia...";
       const inferencePayload = await submitPatientRadiography(patient.id, imageFile, payload);
       renderResult(inferencePayload.inference);
+      if (inferencePayload.patient) {
+        upsertPatient(inferencePayload.patient);
+      }
       await loadInferences();
       elements.patientInferenceStatus.textContent = "Paciente guardado e inferencia registrada.";
       showToast("Paciente guardado con resultado IA");
@@ -411,6 +414,17 @@ async function handlePatientSubmit(event) {
   } catch (error) {
     elements.patientInferenceStatus.textContent = `Error: ${error.message}`;
   }
+}
+
+function upsertPatient(patient) {
+  const index = state.patients.findIndex((item) => item.id === patient.id);
+  if (index >= 0) {
+    state.patients[index] = patient;
+  } else {
+    state.patients.unshift(patient);
+  }
+  renderPatients();
+  renderStats();
 }
 
 async function submitPatientRadiography(patientId, imageFile, context) {

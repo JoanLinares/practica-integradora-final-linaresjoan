@@ -20,7 +20,7 @@ Como integrador clinico, quiero solicitar la inferencia de una radiografia de to
 
 **Acceptance Scenarios**:
 
-1. **Given** una referencia valida a una radiografia de torax, **When** se solicita la inferencia, **Then** se devuelve una clasificacion entre NORMAL, PNEUMONIA y COVID19 con sus puntuaciones y un estado completado.
+1. **Given** una referencia valida a una radiografia de torax, **When** se solicita la inferencia, **Then** se devuelve una clasificacion entre NORMAL, PNEUMONIA y COVID19 o una salida `ANOMALIA_NO_CUBIERTA` con sus puntuaciones y un estado completado.
 2. **Given** que falta la referencia de imagen, **When** se solicita la inferencia, **Then** se devuelve un error claro que indica el dato faltante y no se procesa la solicitud.
 
 ---
@@ -106,7 +106,7 @@ que la respuesta incluye prioridad clinica y advertencia de soporte a decision.
 - **FR-001**: El sistema DEBE exponer un endpoint de salud general del servicio.
 - **FR-002**: El sistema DEBE exponer endpoints de salud por dependencia critica y reportar su estado individual.
 - **FR-003**: El sistema DEBE aceptar solicitudes de inferencia con una referencia de imagen de radiografia de torax.
-- **FR-004**: El sistema DEBE devolver la clasificacion entre NORMAL, PNEUMONIA y COVID19 con puntuaciones asociadas y un estado de procesamiento.
+- **FR-004**: El sistema DEBE devolver la clasificacion entre NORMAL, PNEUMONIA y COVID19, o `ANOMALIA_NO_CUBIERTA` cuando no haya evidencia suficiente para una clase entrenada, con puntuaciones asociadas y un estado de procesamiento.
 - **FR-005**: El sistema DEBE responder con errores claros y accionables cuando falten datos requeridos o la referencia sea invalida.
 - **FR-006**: El sistema DEBE indicar indisponibilidad temporal cuando la inferencia no pueda ejecutarse por falta de artefactos.
 - **FR-007**: El sistema DEBE exponer un endpoint de informacion con version, endpoints disponibles y clases soportadas.

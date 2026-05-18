@@ -9,11 +9,14 @@ class LabelEncodedClassifier(BaseEstimator, ClassifierMixin):
     def __init__(self, estimator: ClassifierMixin):
         self.estimator = estimator
 
-    def fit(self, x: np.ndarray, y: np.ndarray):
+    def fit(self, x: np.ndarray, y: np.ndarray, sample_weight: np.ndarray | None = None):
         self.label_encoder_ = LabelEncoder()
         encoded_y = self.label_encoder_.fit_transform(y)
         self.estimator_ = clone(self.estimator)
-        self.estimator_.fit(x, encoded_y)
+        if sample_weight is None:
+            self.estimator_.fit(x, encoded_y)
+        else:
+            self.estimator_.fit(x, encoded_y, sample_weight=sample_weight)
         self.classes_ = self.label_encoder_.classes_
         return self
 

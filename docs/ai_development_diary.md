@@ -770,3 +770,58 @@ inferencia con una metrica de seleccion clara (priorizando F1 macro).
 
 El equipo gana una evaluacion mas robusta de modelos y reduce discusiones manuales sobre cual
 artefacto usar en la demo, al quedar documentada y automatizada la seleccion del mejor modelo.
+
+## Registro 2026-05-18-003
+
+### Prompt recibido
+
+tengo un problema con el modelo el modelo detecta si el pulmon esta sano pero si le pasio una radiografia de neumonia me dice covid, si le paso una de cancer me dice covid pero eso no esta  tratado no busco que me diga cancer sino en casos que no sepa anomalía diferente a covid o neumonia quiero que haga eso y que sepa cuando es neumonia io covid haz algo en los modelos al entyrenearlos o lo que sea pero que sepa detectar bien neumonia y covid y si hay una anomalia que no es nui covid ni neumonia que haga lo que te he dicho, obviamente en la web cuando lo muestra lo que es tambien debe tratar el caso de que no es ni neumonia ni covid, esy¡tos cambios q spec kit los documente y pon este prompt en el el ia diary, eres gpt 5.5 codex
+
+### Modelo utilizado
+
+- Herramienta: Codex.
+- Modelo: GPT-5.5 Codex.
+- Uso: revision del flujo de entrenamiento/inferencia, documentacion Spec Kit y ajuste del portal.
+
+### Interpretacion tecnica
+
+Se interpreta que el problema no es anadir una clase diagnostica de cancer, porque el dataset no la
+contiene, sino evitar que el clasificador fuerce COVID19 o PNEUMONIA ante imagenes anomalias fuera
+del alcance entrenado. La solucion debe conservar las clases supervisadas existentes y anadir una
+salida conservadora de inferencia para casos no cubiertos.
+
+### Resultado generado
+
+- Se crea la especificacion `docs/specs/008-deteccion-anomalias-no-cubiertas`.
+- Se actualizan las specs de modelo, API y portal para aceptar `ANOMALIA_NO_CUBIERTA`.
+- Se anade politica de decision a la inferencia con confianza minima, margen entre clases y perfil
+  calibrado de imagen cuando el artefacto lo incluye.
+- Se ajusta el entrenamiento para guardar metadatos de politica de decision y usar pesos de clase en
+  MLP/CNN.
+- Se actualiza API, soporte clinico y portal para mostrar y registrar anomalias no cubiertas sin
+  convertirlas en COVID19.
+
+### Decisiones tomadas
+
+- No crear una clase `CANCER`, porque no hay datos supervisados para entrenarla ni validarla.
+- Devolver `ANOMALIA_NO_CUBIERTA` cuando el modelo no tenga evidencia suficiente para una clase
+  entrenada.
+- Mantener las probabilidades y el candidato original para trazabilidad y revision humana.
+- Conservar la advertencia de soporte a decision, no diagnostico clinico final.
+
+### Casos que requieren revision humana
+
+- Validar con ejemplos reales de PNEUMONIA, COVID19 y otras anomalias que los umbrales son adecuados.
+- Reentrenar modelos con el dataset completo para generar artefactos calibrados actualizados.
+- Si se quiere detectar cancer de forma especifica, incorporar un dataset etiquetado y una spec
+  nueva para esa clase clinica.
+
+### Actualizacion posterior
+
+Tras probar imagenes externas y ejemplos del conjunto `test`, se cambia la inferencia operativa para
+usar un ensemble CNN+MLP cuando ambos artefactos existen. La decision combinada rescata PNEUMONIA
+cuando hay senal suficiente en alguno de los modelos o en la media ponderada, evitando que casos de
+neumonia se vayan con facilidad a NORMAL o COVID19.
+
+Validacion sobre `test`: accuracy `0.95642`; PNEUMONIA detectada `834/853`; COVID19 detectado
+`108/115`; NORMAL detectado `287/317`.

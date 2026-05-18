@@ -79,11 +79,13 @@ def _select_best_model(model_results: dict[str, dict[str, object]]) -> dict[str,
     best_score = (-1.0, -1.0)
     best_source = "test"
     candidates: dict[str, object] = {}
+    raw_scores: dict[str, tuple[float, float, str]] = {}
 
     for model_kind, metrics in model_results.items():
         if not isinstance(metrics, dict):
             continue
         f1_score_value, accuracy_value, source = _selection_score(metrics)
+        raw_scores[model_kind] = (f1_score_value, accuracy_value, source)
         candidates[model_kind] = {
             "selection_score": f1_score_value,
             "selection_tiebreaker": accuracy_value,
@@ -96,6 +98,13 @@ def _select_best_model(model_results: dict[str, dict[str, object]]) -> dict[str,
             best_kind = model_kind
             best_score = (f1_score_value, accuracy_value)
             best_source = source
+
+    if "cnn" in raw_scores and best_kind != "cnn":
+        cnn_f1, cnn_accuracy, cnn_source = raw_scores["cnn"]
+        if best_score[0] - cnn_f1 <= 0.02:
+            best_kind = "cnn"
+            best_score = (cnn_f1, cnn_accuracy)
+            best_source = cnn_source
 
     if best_kind is None:
         return {

@@ -99,7 +99,7 @@ carga del dataset, preprocesado, entrenamiento/evaluacion, curvas y matriz de co
 - **FR-004**: Cada ejecucion de entrenamiento MUST registrar fecha, volumen de datos y la version del modelo resultante para trazabilidad.
 - **FR-004a**: El entrenamiento MUST seleccionar el mejor modelo entre candidatos usando una metrica de seleccion definida, con preferencia por F1 macro.
 - **FR-004b**: El pipeline de entrenamiento MUST registrar la version del modelo seleccionado como mejor y marcarla como preferida para inferencia.
-- **FR-005**: El sistema MUST ofrecer inferencia para una radiografia individual y devolver clase predicha y nivel de confianza; debe incluir probabilidades por clase cuando esten disponibles.
+- **FR-005**: El sistema MUST ofrecer inferencia para una radiografia individual y devolver clase predicha y nivel de confianza; debe incluir probabilidades por clase cuando esten disponibles y permitir `ANOMALIA_NO_CUBIERTA` cuando la imagen no tenga evidencia fiable para NORMAL, PNEUMONIA o COVID19.
 - **FR-005a**: Cuando exista contexto clinico del formulario, el sistema MUST tratarlo como apoyo para priorizacion e interpretacion, sin sustituir la clase predicha por la imagen.
 - **FR-006**: Los resultados de inferencia MUST incluir un aviso explicito de que el modelo es soporte a decision y no un diagnostico final.
 - **FR-007**: El sistema MUST permitir asociar cada prediccion con la version del modelo que la genero.

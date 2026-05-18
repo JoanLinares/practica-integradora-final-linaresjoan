@@ -33,7 +33,9 @@ if str(PROJECT_ROOT) not in sys.path:
 from ml.models.label_encoded_classifier import LabelEncodedClassifier
 from ml.models.radiography_classifier import (
     LABELS,
+    OUT_OF_SCOPE_LABEL,
     extract_image_features,
+    extract_image_profile,
     project_relative_ref,
     resolve_project_path,
 )
@@ -170,6 +172,87 @@ def _cross_validate_sklearn(
     return summary
 
 
+def _sample_weights_for_labels(labels: np.ndarray) -> np.ndarray:
+    classes = np.unique(labels)
+    weights = compute_class_weight("balanced", classes=classes, y=labels)
+    weight_by_class = {label: weight for label, weight in zip(classes, weights, strict=True)}
+    return np.asarray([weight_by_class[label] for label in labels], dtype=np.float32)
+
+
+def _class_weight_dict(label_ids: np.ndarray) -> dict[int, float]:
+    classes = np.unique(label_ids)
+    weights = compute_class_weight("balanced", classes=classes, y=label_ids)
+    return {int(label): float(weight) for label, weight in zip(classes, weights, strict=True)}
+
+
+def _build_decision_policy(
+    train_dataframe: pd.DataFrame,
+    profile_size: tuple[int, int] = (64, 64),
+) -> dict[str, object]:
+    profiles: list[np.ndarray] = []
+    labels: list[str] = []
+    skipped: list[str] = []
+
+    for row in train_dataframe.itertuples(index=False):
+        image_path = Path(str(row.source_path))
+        try:
+            profiles.append(extract_image_profile(image_path, image_size=profile_size))
+            labels.append(str(row.raw_label))
+        except Exception as exc:
+            skipped.append(f"{image_path}: {exc.__class__.__name__}")
+
+    policy: dict[str, object] = {
+        "version": 1,
+        "enabled": True,
+        "out_of_scope_label": OUT_OF_SCOPE_LABEL,
+        "normal_min_confidence": 0.5,
+        "pathology_min_confidence": {
+            "PNEUMONIA": 0.65,
+            "COVID19": 0.75,
+        },
+        "pathology_min_margin": 0.12,
+        "normal_low_confidence_abnormal_signal": 0.35,
+    }
+    if not profiles:
+        policy["profile_calibration"] = None
+        policy["profile_calibration_status"] = "skipped_no_profiles"
+        return policy
+
+    profile_matrix = np.vstack(profiles).astype(np.float32)
+    feature_mean = profile_matrix.mean(axis=0)
+    feature_scale = profile_matrix.std(axis=0)
+    feature_scale = np.where(feature_scale <= 1e-6, 1.0, feature_scale)
+    profile_z = (profile_matrix - feature_mean) / feature_scale
+    label_array = np.asarray(labels)
+
+    classes: dict[str, object] = {}
+    for label in LABELS:
+        mask = label_array == label
+        if not mask.any():
+            continue
+        class_profiles = profile_z[mask]
+        centroid = class_profiles.mean(axis=0)
+        distances = np.linalg.norm(class_profiles - centroid, axis=1)
+        threshold = float(np.quantile(distances, 0.975))
+        classes[label] = {
+            "centroid": [round(float(value), 6) for value in centroid],
+            "distance_threshold": round(max(threshold, 1e-6), 6),
+            "distance_mean": round(float(distances.mean()), 6),
+            "distance_std": round(float(distances.std()), 6),
+            "samples": int(mask.sum()),
+        }
+
+    policy["profile_calibration"] = {
+        "status": "completed",
+        "image_size": list(profile_size),
+        "feature_mean": [round(float(value), 6) for value in feature_mean],
+        "feature_scale": [round(float(value), 6) for value in feature_scale],
+        "classes": classes,
+        "skipped_images": int(len(skipped)),
+    }
+    return policy
+
+
 def _build_model(random_state: int, model_kind: str) -> Pipeline:
     if model_kind == "mlp":
         classifier = LabelEncodedClassifier(
@@ -214,7 +297,7 @@ def _build_model(random_state: int, model_kind: str) -> Pipeline:
 
 def _fit_model(model: Pipeline, x_train: np.ndarray, y_train: np.ndarray, model_kind: str) -> None:
     if model_kind == "mlp":
-        model.fit(x_train, y_train)
+        model.fit(x_train, y_train, classifier__sample_weight=_sample_weights_for_labels(y_train))
         return
 
     model.fit(x_train, y_train)
@@ -308,6 +391,8 @@ se mantiene como comparativa ligera y fallback operativo.
 - Color: {color_mode}.
 - Escalado de pixeles: rango `0..1`.
 - Particion: entrenamiento con `train` y evaluacion con `test`.
+- Politica de decision: las clases patologicas requieren confianza y separacion suficientes; si la
+  evidencia no alcanza el umbral se devuelve `ANOMALIA_NO_CUBIERTA`.
 
 ## Resultados
 
@@ -324,7 +409,8 @@ se mantiene como comparativa ligera y fallback operativo.
 
 El modelo no sustituye una validacion clinica. Para produccion sanitaria seria recomendable
 compararlo con una CNN o transfer learning, revisar sesgos del dataset y realizar validacion
-externa con datos hospitalarios reales.
+externa con datos hospitalarios reales. La salida `ANOMALIA_NO_CUBIERTA` no diagnostica cancer ni
+otras patologias; solo evita forzar COVID19/PNEUMONIA cuando el modelo no tiene evidencia fiable.
 """
     path.write_text(content, encoding="utf-8")
 
@@ -482,11 +568,13 @@ def _cross_validate_cnn(
                 patience=5,
                 restore_best_weights=True,
             )
+            class_weight = _class_weight_dict(train_label_ids)
             model.fit(
                 train_dataset,
                 validation_data=val_dataset,
                 epochs=epochs,
                 callbacks=[early_stop],
+                class_weight=class_weight,
                 verbose=0,
             )
 
@@ -529,6 +617,7 @@ def _train_cnn_model(
     from tensorflow import keras
 
     train_dataframe, test_dataframe = _split_manifest_dataframe(dataframe)
+    decision_policy = _build_decision_policy(train_dataframe)
     cross_validation = _cross_validate_cnn(
         train_dataframe,
         image_size=image_size,
@@ -587,12 +676,14 @@ def _train_cnn_model(
         patience=5,
         restore_best_weights=True,
     )
+    class_weight = _class_weight_dict(train_label_ids)
     print(f"[train] fitting CNN with {len(train_paths)} training images")
     history = model.fit(
         train_dataset,
         validation_data=validation_dataset,
         epochs=epochs,
         callbacks=[early_stop],
+        class_weight=class_weight,
         verbose=1,
     )
 
@@ -632,6 +723,7 @@ def _train_cnn_model(
         "f1_macro": round(float(f1_score(y_test, predictions, average="macro")), 6),
         "f1_weighted": round(float(f1_score(y_test, predictions, average="weighted")), 6),
         "cross_validation": cross_validation,
+        "decision_policy": decision_policy,
         "history": {
             key: [round(float(value), 6) for value in values]
             for key, values in history.history.items()
@@ -698,6 +790,8 @@ def train_model(
 
     x_train, y_train = features[train_mask], labels[train_mask]
     x_test, y_test = features[test_mask], labels[test_mask]
+    train_dataframe = dataframe.iloc[np.where(train_mask)[0]]
+    decision_policy = _build_decision_policy(train_dataframe)
 
     cross_validation = _cross_validate_sklearn(
         _build_model(random_state=random_state, model_kind=model_kind),
@@ -738,6 +832,7 @@ def train_model(
         "f1_macro": round(float(f1_score(y_test, predictions, average="macro")), 6),
         "f1_weighted": round(float(f1_score(y_test, predictions, average="weighted")), 6),
         "cross_validation": cross_validation,
+        "decision_policy": decision_policy,
         "classification_report": report,
     }
 
@@ -753,6 +848,7 @@ def train_model(
         "image_size": image_size,
         "trained_at": metrics["generated_at"],
         "metrics": metrics,
+        "decision_policy": decision_policy,
     }
     with model_path.open("wb") as file:
         pickle.dump(bundle, file)

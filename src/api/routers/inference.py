@@ -160,8 +160,13 @@ def predict_radiography_upload():
 
     inference_summary = {
         "prediction": prediction.get("prediction"),
+        "display_prediction": prediction.get("display_prediction"),
         "confidence": prediction.get("confidence"),
+        "candidate_prediction": prediction.get("candidate_prediction"),
+        "candidate_display_prediction": prediction.get("candidate_display_prediction"),
+        "candidate_confidence": prediction.get("candidate_confidence"),
         "probabilities": prediction.get("probabilities", {}),
+        "decision": prediction.get("decision", {}),
         "model_path": prediction.get("model_path"),
     }
     clinical_support = build_clinical_support(

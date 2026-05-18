@@ -1,6 +1,8 @@
 # Sistema Inteligente de Soporte Hospitalario
 
-Proyecto para clasificar radiografias de torax en tres clases: `NORMAL`, `PNEUMONIA` y `COVID19`.
+Proyecto para clasificar radiografias de torax en `NORMAL`, `PNEUMONIA` y `COVID19`, con una
+salida conservadora `ANOMALIA_NO_CUBIERTA` cuando la imagen no encaja de forma fiable con las
+clases entrenadas.
 
 ## Pipeline de datos
 
@@ -44,7 +46,11 @@ El pipeline genera artefactos en `ml/data/processed`:
 ## Modelo de IA
 
 El proyecto incluye modelos supervisados para clasificar radiografias de torax en `NORMAL`,
-`PNEUMONIA` y `COVID19`. El entrenamiento integrado en la pipeline se ejecuta con:
+`PNEUMONIA` y `COVID19`. En inferencia puede devolver `ANOMALIA_NO_CUBIERTA` si la politica de
+decision detecta baja confianza, poca separacion entre clases o una imagen fuera del perfil
+calibrado. Esta salida no diagnostica cancer ni otras patologias; solo evita forzar COVID19 o
+PNEUMONIA cuando el modelo no tiene evidencia fiable. El entrenamiento integrado en la pipeline se
+ejecuta con:
 
 ```powershell
 .\.venv\Scripts\python.exe -m src.pipeline.run_pipeline --train-models
@@ -69,13 +75,14 @@ Si se quiere regenerar el baseline lineal anterior:
 .\.venv\Scripts\python.exe -m ml.models.train_radiography_model --model-kind baseline
 ```
 
-La API prioriza `ml/model_artifacts/radiography_classifier_cnn/radiography_classifier.h5` si existe;
-si no, cae a `ml/model_artifacts/radiography_classifier_mlp/radiography_classifier.pkl` y despues al
-artefacto baseline. Tambien se puede fijar un modelo concreto con `RADIOGRAPHY_MODEL_PATH`.
+La API usa un ensemble CNN+MLP si existen ambos artefactos entrenados; esto reduce falsos `NORMAL`
+o `COVID19` en casos de `PNEUMONIA`. Si se define `RADIOGRAPHY_MODEL_PATH`, se fuerza un modelo
+concreto y se desactiva el ensemble automatico.
 
-Cada modelo guarda metricas, matriz de confusion y ficha tecnica en su carpeta de
+Cada modelo guarda metricas, matriz de confusion, politica de decision y ficha tecnica en su carpeta de
 `ml/model_artifacts`. La justificacion esta documentada en
-`docs/specs/003-modelo-ia-radiografias/spec.md` y en el notebook de accuracy neuronal.
+`docs/specs/003-modelo-ia-radiografias/spec.md`, en
+`docs/specs/008-deteccion-anomalias-no-cubiertas/spec.md` y en el notebook de accuracy neuronal.
 
 El DAG de Airflow ejecuta tambien el reentrenamiento MLP y CNN tras completar la fase de analisis del
 pipeline, escribiendo los modelos actualizados en `radiography_classifier_mlp` y
